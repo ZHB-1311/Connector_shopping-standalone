@@ -1,0 +1,104 @@
+<IfModule mod_rewrite.c>
+    RewriteEngine on
+    RewriteBase /
+
+    # 上传/日志/安装目录中的脚本文件一律禁止访问（防上传 webshell 后被直接执行）
+    # 放在最前面，优先于后面的所有重写规则；NC 忽略大小写，覆盖 .PHP/.Phtml 之类
+    RewriteRule ^(storage|uploads|logs|install)/.*\.(php[0-9]?|phtml|pht|phar|inc|shtml|cgi|pl|py|sh)$ - [F,L,NC]
+
+    # H5 SPA
+    RewriteCond %{REQUEST_URI} ^/h5/
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^h5/(.*)$ /h5/index.html [L]
+
+    # legacy product url redirects -> Nuxt
+    RewriteRule ^pro_view-([0-9]+)\.html$ /goods/$1? [L,R=301]
+    RewriteRule ^product-([0-9]+)\.html$ /cate/$1? [L,R=301]
+    RewriteRule ^index\.php/Product/index/sid/([^/]+)/([^/]+)/pro_view-([0-9]+)\.html$ /goods/$3? [L,R=301]
+    RewriteRule ^.*/pro_view-([0-9]+)\.html$ /goods/$1? [L,R=301]
+
+    # legacy ThinkPHP PC routes -> Nuxt
+    RewriteRule ^index/goods/detail/id/([0-9]+)/?$ /goods/$1? [L,R=301]
+    RewriteCond %{QUERY_STRING} (?:^|&)id=([0-9]+)
+    RewriteRule ^index/goods/detail/?$ /goods/%1? [L,R=301]
+
+    RewriteRule ^index/cate/index/id/([0-9]+)/?$ /cate/$1? [L,R=301]
+    RewriteCond %{QUERY_STRING} (?:^|&)id=([0-9]+)
+    RewriteRule ^index/cate/index/?$ /cate/%1? [L,R=301]
+
+    RewriteRule ^index/article/detail/id/([0-9]+)/?$ /article/$1? [L,R=301]
+    RewriteCond %{QUERY_STRING} (?:^|&)id=([0-9]+)
+    RewriteRule ^index/article/detail/?$ /article/%1? [L,R=301]
+
+    RewriteRule ^index/journal/info/id/([0-9]+)/?$ /journal/$1? [L,R=301]
+    RewriteCond %{QUERY_STRING} (?:^|&)id=([0-9]+)
+    RewriteRule ^index/journal/info/?$ /journal/%1? [L,R=301]
+
+    RewriteRule ^index/store/detail/id/([0-9]+)/?$ /store/$1? [L,R=301]
+    RewriteCond %{QUERY_STRING} (?:^|&)id=([0-9]+)
+    RewriteRule ^index/store/detail/?$ /store/%1? [L,R=301]
+
+    RewriteRule ^index/index/index/?$ /? [L,R=301]
+    RewriteCond %{QUERY_STRING} (?:^|&)search=([^&]+)
+    RewriteRule ^index/index/search/?$ /search?keyword=%1 [L,R=301]
+
+    # 2026-12-07 域名互换：旧站高频链接补 301（数字 id 才匹配，AJAX 接口不动）
+    RewriteRule ^index/goods/([0-9]+)/?$ /goods/$1? [L,R=301]
+    RewriteRule ^index/cate/([0-9]+)/?$ /cate/$1? [L,R=301]
+    # 旧促销列表页 /index.php/product/...（含大写 Product）统一到 /promo
+    RewriteRule ^index\.php/product(/.*)?$ /promo [L,R=301,NC]
+
+    # 商品图/PDF 实时水印：缓存目录中磁盘不存在的文件交给 PHP 现合成（存在的直接当静态资源返回）
+    # 注意：不要把相对路径写进查询串——路径含空格/非 ASCII 时 Apache 会报 AH10411 并返回 403；
+    # 由控制器从 REQUEST_URI 里取（见 app/index/controller/ApiImg::watermark）。
+    RewriteCond %{REQUEST_URI} ^/storage/watermark_image_cache/
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule ^storage/watermark_image_cache/(.*)$ index.php [L,QSA,E=PATH_INFO:wmimg]
+
+    # 商品列表缩略图：/storage/thumb/<宽>/<原路径>.webp，磁盘不存在时现生成（存在的直接静态返回）
+    RewriteCond %{REQUEST_URI} ^/storage/thumb/
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule ^storage/thumb/(.*)$ index.php [L,QSA,E=PATH_INFO:thumbimg]
+
+    RewriteCond %{REQUEST_URI} !^/(storage|statics|uploads|img_cache|tmp)/
+    # fallback to ThinkPHP (backend/merchant/api/index legacy)
+    RewriteCond %{REQUEST_URI} !^/h5/
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule ^(.*)$ index.php [L,E=PATH_INFO:$1]
+
+    CGIPassAuth on
+</IfModule>
+
+# 静态资源缓存（图片/PDF 30 天）
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresByType image/jpeg "access plus 30 days"
+  ExpiresByType image/png "access plus 30 days"
+  ExpiresByType image/gif "access plus 30 days"
+  ExpiresByType image/webp "access plus 30 days"
+  ExpiresByType image/svg+xml "access plus 30 days"
+  ExpiresByType application/pdf "access plus 7 days"
+</IfModule>
+<IfModule mod_headers.c>
+  # SPA 入口 html 不缓存，避免浏览器继续跑旧 hashed 资源的旧 bundle
+  <FilesMatch "\.html$">
+    Header set Cache-Control "no-cache, no-store, must-revalidate"
+    Header set Pragma "no-cache"
+    Header set Expires "0"
+  </FilesMatch>
+  <FilesMatch "\.(jpg|jpeg|png|gif|webp|svg|pdf)$">
+    Header set Cache-Control "public, max-age=2592000"
+  </FilesMatch>
+  # 后台/商户端的构建产物：文件名带内容哈希，内容永不重复，可长期强缓存。
+  # 只匹配 /backend/js/、/merchant/js/ 下的哈希文件；index.html 仍走上面的 no-store，
+  # 否则会锁死旧 bundle。statics/h5 下是未哈希的资源，不在此列。
+  <If "%{REQUEST_URI} =~ m#^/(backend|merchant)/js/[^/]+\.(js|css)$#">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </If>
+  # 运行时配置按文件名固定、内容可变，必须每次都校验
+  <FilesMatch "^config\.js$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>

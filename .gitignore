@@ -1,0 +1,54 @@
+/.idea
+/.vscode
+*.log
+.env
+.env.*
+!.env.example
+!frontend/web/.env.example
+runtime/
+vendor/
+public/storage/
+# backend/merchant 为前端构建产物，随仓库交付：clone 即可直接打开后台，不再 gitignore
+public/runtime/
+public/img_cache/
+public/update/
+public/upload/
+public/uploads/
+# statics（主题 CSS/JS/图片）与 backend/merchant（后台构建产物）随仓库交付
+public/h5/
+public/qrcode/
+public/sitemap/
+*.tar.gz
+*.csv
+*.xls
+.DS_Store
+*/.DS_Store
+extend/install
+.user.ini
+
+*.bak*
+
+# Python 缓存
+__pycache__/
+*.pyc
+
+# 编辑器/工具临时目录
+.tmp_v/
+.zcode/
+
+# 前台 Nuxt 构建产物（不入库：构建在本地，部署时上传 .output 到服务器）
+frontend/web/.output/
+# 临时诊断脚本与旧构建残留（勿入库）
+frontend/web/.output_old_*/
+database/_chk.php
+database/_diag_seckill.php
+database/_dr_*
+.tmp_wm
+
+# 水印素材加工的临时工作目录（下划线开头 = 不入库）
+database/etl/watermark/_*/
+
+# AI 工具本地目录（不入库、不进发布包）
+.codeartsdoer/
+.zcodeignore
+.security/

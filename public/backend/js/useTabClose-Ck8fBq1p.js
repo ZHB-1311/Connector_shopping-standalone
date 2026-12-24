@@ -1,0 +1,1 @@
+const n=new Set,o=new Set;function s(e){return typeof e!="function"?()=>{}:(n.add(e),()=>n.delete(e))}function r(e){if(e)for(const t of n)t(e)}function c(e){e&&o.add(e)}function f(e){return o.delete(e)}export{r as a,f as c,c as m,s as r};

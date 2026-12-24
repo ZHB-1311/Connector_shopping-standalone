@@ -1,0 +1,1 @@
+import{s as r,f as s}from"./index-CGMO_Njy.js";const n=s(0);let t=null;async function e(){try{const a=await r.get("/addons/chat/admin.index/unreadTotal");n.value=Number((a==null?void 0:a.total)||0)}catch{}}function o(){t||(e(),t=setInterval(e,2e4))}function u(){t&&(clearInterval(t),t=null)}function c(){return{total:n}}export{u as a,e as r,o as s,c as u};

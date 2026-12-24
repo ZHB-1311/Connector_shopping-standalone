@@ -1,0 +1,94 @@
+@font-face {
+  font-family: "iconfont"; /* Project id 3879723 */
+  src: url('iconfont.woff2?t=1719898819899') format('woff2'),
+       url('iconfont.woff?t=1719898819899') format('woff'),
+       url('iconfont.ttf?t=1719898819899') format('truetype');
+}
+
+.iconfont {
+  font-family: "iconfont" !important;
+  font-size: 16px;
+  font-style: normal;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.icon-zhengpin:before {
+  content: "\e6d6";
+}
+
+.icon-dijia:before {
+  content: "\e626";
+}
+
+.icon-shangpin:before {
+  content: "\e634";
+}
+
+.icon-8yifahuo3x:before {
+  content: "\e603";
+}
+
+.icon-jifenshangcheng:before {
+  content: "\e60b";
+}
+
+.icon-tuikuantuihuo:before {
+  content: "\e600";
+}
+
+.icon-chaping:before {
+  content: "\e6c2";
+}
+
+.icon-haoping:before {
+  content: "\e6c6";
+}
+
+.icon-yooxi:before {
+  content: "\e62d";
+}
+
+.icon-iconfontweixin:before {
+  content: "\e635";
+}
+
+.icon-gouwuche:before {
+  content: "\e606";
+}
+
+.icon-down:before {
+  content: "\e644";
+}
+.icon-up:before {
+  content: "\e645";
+}
+
+.icon-shoucang:before {
+  content: "\e627";
+}
+
+.icon-right:before {
+  content: "\e7eb";
+}
+
+.icon-menu:before {
+  content: "\e700";
+}
+
+.icon-tuihuo:before {
+  content: "\e648";
+}
+
+.icon-daipingjia:before {
+  content: "\e772";
+}
+
+.icon-menu1:before {
+  content: "\e6ec";
+}
+
+.icon-alipay:before {
+  content: "\e8de";
+}
+

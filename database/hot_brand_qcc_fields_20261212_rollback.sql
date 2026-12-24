@@ -1,0 +1,19 @@
+-- 回滚 database/hot_brand_qcc_fields_20261212.sql：删掉 16 个新增列
+-- 只回滚表结构，不影响原有 id/name/code/summary/link/logo/source/sort/status/时间字段与数据
+ALTER TABLE `sp_hot_brand`
+  DROP COLUMN `business_performance`,
+  DROP COLUMN `legal_representative`,
+  DROP COLUMN `registered_capital`,
+  DROP COLUMN `establishment_date`,
+  DROP COLUMN `province`,
+  DROP COLUMN `city`,
+  DROP COLUMN `county`,
+  DROP COLUMN `phone`,
+  DROP COLUMN `email`,
+  DROP COLUMN `unified_social_credit_code`,
+  DROP COLUMN `taxpayer_identification_number`,
+  DROP COLUMN `business_registration_number`,
+  DROP COLUMN `type_of_business`,
+  DROP COLUMN `industry`,
+  DROP COLUMN `registered_address`,
+  DROP COLUMN `business_scope`;

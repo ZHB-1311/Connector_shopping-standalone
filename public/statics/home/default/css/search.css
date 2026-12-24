@@ -1,0 +1,89 @@
+.catelist{
+    width: 100%;
+    float: left;
+    /* border: 1px solid #ddd; */
+    padding: 5px 0;
+    /* height: 35px; */
+    margin-bottom: 10px;
+    background: #fff;
+    border-radius: 10px;
+}
+.catelist .tt1{
+    float: left;
+    /* width: 80px; */
+    margin-left: 10px;
+    background: #0094e8;
+    color: #fff;
+    padding: 10px 25px;
+    border-radius: 10px;
+    margin-left: 0;
+    margin: 10px 20px;
+    margin-left: 20px;
+    font-size: 16px;
+}
+.catelist ul{
+    float: left; width: 200px;
+}
+.catelist ul li{
+    /* width: 120px; */
+    float: left;
+    /* text-align: center; */
+    padding: 0 20px 0 0;
+}
+.catelist ul li a{
+    color: #444;
+}
+.catelist ul li a:hover{ color:#0093e6 }
+/* 分类样式 */
+.catelist ul.oneul {
+    list-style: none;
+    padding-left: 15px;
+    float: left;
+    width: 100%;
+    padding: 10px;
+    margin-bottom: 0;
+    position: relative;
+}
+.catelist ul.oneul:after{content: "";height: 1px;position: absolute;bottom: 0;left: 2%;background: #eee;width: 96%;}
+
+.catelist ul.oneul span.lm{
+    float: left;
+
+}
+.catelist li {
+    /* margin: 5px 0; */
+    position: relative;
+}
+.catelist li.active > a {
+    color: #0093e6;
+    font-weight: bold;
+}
+
+.catelist li:hover .sub-cate {
+    display: block;
+    background: #fff;
+    padding: 5px;
+    z-index: 999;
+    position: absolute;
+}
+.arrow {
+    margin-left: 5px;
+    font-size: 12px;
+}
+
+.catelist ul.oneul span.all{float:right;margin:2px 0 0 10px;font-size:12px;border:1px solid #54657d;padding:1px 8px;border-radius:3px}
+.catelist ul.oneul span.zk{float:right;font-size:12px;color:#54657d;cursor:pointer}
+.catelist ul.oneul span.all a{color:#54657d}
+.catelist ul.oneul span.all:hover{border:1px solid #0093e6}
+.catelist ul.oneul span.all:hover a,.catelist ul.oneul span.zk:hover{color:#0093e6}
+.xfl{float:left;width:1150px;margin-left:20px;background:#f5f5f5;padding:10px;margin-top:10px;display:none}
+.xfl .sub-cate{width:auto}
+.xfl .sub-cate li{}
+.xfl .sub-cate li a{font-size:12px}
+.xfl .sub-cate li a:hover{}
+.fbg-s{     background: #fff600;
+    color: #000000;}
+.no-jres{text-align:center;width:100%;float:left;padding-top:150px}
+.no-box{width:210px;position:relative;margin:0 auto}
+.no-box:after{content:"";background:url("../image/no.png") no-repeat center;width:200px;height:120px;position:absolute;left:0}
+.no-box span{font-size:16px;margin-top:140px;float:left}

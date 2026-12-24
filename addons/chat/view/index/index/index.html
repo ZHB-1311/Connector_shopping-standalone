@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>在线咨询</title>
+    <link rel="stylesheet" href="/statics/admin/default/css/element_ui.css"/>
+    <link rel="stylesheet" href="/statics/admin/default/css/style.css"/>
+    <link rel="stylesheet" href="/statics/js/layui/css/layui.css"/>
+    <script src="/statics/admin/default/js/vue2.js"></script>
+    <script src="/statics/admin/default/js/element_ui.js"></script>
+    <script src="/statics/admin/default/js/axios.min.js"></script>
+    <script src="/statics/admin/default/js/request.js"></script>
+    <script src="/statics/js/socket.io.js"></script>
+</head>
+<body>
+
+<div id="app">
+    <div class="chat-bg">
+        <div class="chat-box">
+            <!-- 顶部：客服头像/名称/连接状态 -->
+            <header class="chat-head">
+                <div class="chat-head__left">
+                    <img class="chat-head__avatar" :src="serviceKF.avatar" @error="imgErr">
+                    <div class="chat-head__meta">
+                        <div class="chat-head__name">{{ serviceKF.name }}</div>
+                        <div class="chat-head__sub">
+                            <i class="chat-dot" :class="statusClass"></i>{{ status_txt }}
+                        </div>
+                    </div>
+                </div>
+                <div class="chat-head__tag">官方客服</div>
+            </header>
+
+            <div class="chat-body">
+                <!-- 主区：消息流 + 输入区 -->
+                <main class="chat-main">
+                    <div id="content-box" ref="content_box" class="chat-scroll">
+                        <span class="get-more" @click="getMore" v-if="logPage.page < totalPages">加载更多</span>
+
+                        <!-- 空状态：还没有任何消息时 -->
+                        <div class="chat-empty" v-if="chatLog.length === 0">
+                            <div class="chat-empty__icon">💬</div>
+                            <p class="chat-empty__tit">您好，欢迎咨询</p>
+                            <p class="chat-empty__sub">请留下您的问题，我们会尽快回复</p>
+                        </div>
+
+                        <!-- 消息列表：自己的在右（品牌蓝），客服的在左（白色） -->
+                        <div v-for="(item, index) in chatLog" :key="index" class="chat-item" :class="{'is-me': item.from_id == nowUser}">
+                            <div class="chat-time" v-if="showTime(index)">{{ item.time }}</div>
+                            <div class="chat-row">
+                                <img class="chat-avatar" :src="item.from_id == nowUser ? (customerInfo.customer_avatar || '/statics/images/avatar.png') : (item.from_avatar || serviceKF.avatar)" @error="imgErr">
+                                <div class="chat-bubble-wrap">
+                                    <!-- 文本消息 -->
+                                    <div v-if="item.msg_type == 'text'" class="chat-bubble">{{ item.content }}</div>
+                                    <!-- 图片消息：可点击放大 -->
+                                    <div v-else-if="item.msg_type == 'image'" class="chat-bubble is-img">
+                                        <el-image :src="item.content" :preview-src-list="[item.content]" fit="contain"/>
+                                    </div>
+                                    <!-- 商品卡片消息 -->
+                                    <div v-else-if="item.msg_type == 'card'" class="goods-card">
+                                        <img class="goods-card__img" :src="item.content.img">
+                                        <span class="goods-card__name">{{ item.content.name }}</span>
+                                        <span class="goods-card__price">￥ {{ item.content.price }}</span>
+                                    </div>
+                                    <!-- 其他类型按纯文本兜底 -->
+                                    <div v-else class="chat-bubble">{{ item.content }}</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 输入区：表情/图片 + 文本框 + 发送 -->
+                    <div class="chat-input">
+                        <div class="chat-input__bar">
+                            <div style="position: relative" v-show="showEmotion">
+                                <div class="face-div">
+                                    <div class="face-item" v-for="item in emoji" :key="item" @click="face(item)">{{ item }}</div>
+                                </div>
+                            </div>
+                            <i class="layui-icon layui-icon-face-smile chat-bar-icon" @click="showFace"></i>
+                            <el-upload class="chat-upload" ref="uploadFile" action="/addons/chat/api.Index/uploadFile"
+                                       :on-success="successHandle" :show-file-list="false" :limit="1" accept="image/*">
+                                <i class="el-icon-picture-outline chat-bar-icon"></i>
+                            </el-upload>
+                            <span class="chat-input__tip">Enter 发送</span>
+                        </div>
+                        <div class="textarea-box">
+                            <textarea placeholder="输入内容…" v-model="content" @keydown.enter.exact.prevent="send('text')"></textarea>
+                            <div class="send-btn" @click="send('text')">
+                                <button type="button" class="chat-send">发 送</button>
+                            </div>
+                        </div>
+                    </div>
+                </main>
+
+                <!-- 侧栏：客服二维码（窄屏自动隐藏） -->
+                <aside class="chat-aside">
+                    <h3 class="chat-aside__tit">客服信息</h3>
+                    <div class="cqr" v-for="(item, index) in cus" :key="index">
+                        <img class="cqr__img" :src="item.img">
+                        <p class="cqr__label">{{ item.type == 2 ? '微信客服' : 'QQ客服' }}</p>
+                    </div>
+                    <div class="chat-aside__note">
+                        <p>周一至周六 8:30 - 18:00</p>
+                        <p>0755-27575531</p>
+                    </div>
+                </aside>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    new Vue({
+        el: '#app',
+        data() {
+            return {
+                socket: {},                 // socket.io 连接对象
+                status_txt: '链接中...',     // 连接状态文案
+                status: 1,                  // 1链接中 2链接成功 3链接失败
+                kefuInfo: {},               // 分配到的客服信息
+                chatLog: [],                // 聊天记录
+                offline: true,              // 客服是否离线
+                serviceKF: {                // 头部展示的客服（无客服在线时用系统客服兜底）
+                    avatar: '/statics/images/logo.png',
+                    name: '官方客服'
+                },
+                customerInfo: {},           // 访客自己的信息
+                hotSales: {},               // 热销商品（保留字段）
+                cus: {},                    // 侧栏二维码列表
+                logPage: {                  // 聊天记录分页
+                    page: 1,
+                    limit: 15,
+                    customer_id: 0
+                },
+                totalPages: 0,              // 记录总页数
+                showEmotion: false,         // 表情面板开关
+                emoji: ["😀", "😃", "😄", "😁", "😆", "😅", "🤣", "😂", "🙂", "🙃", "😉", "😊", "😇", "🥰", "😍", "🤩", "😘", "😗", "😚", "😙", "😋", "😛", "😜", "🤪", "😝", "🤑", "🤗", "🤭", "🤫", "🤔", "🤐", "🤨", "😐", "😑", "😶", "😏", "😒", "🙄", "😬", "😮", "😯", "😲", "😳", "🥺", "😦", "😧", "😨", "😰", "😥", "😢", "😭", "😱", "😖", "😣", "😞", "😓", "😩", "😫", "🥱", "😤", "😡", "😠", "🤬", "😎", "🤓", "😕", "😟", "🙁", "☹️", "😴", "😷", "🤒", "🥳", "🤠", "💩", "🤡", "👻", "💖"],
+                content: '',                // 输入框内容
+                goodsInfo: {},              // 当前商品（游客自动发卡片用）
+                nowUser: 0,                 // 访客自己的 id（左右对齐依据）
+            }
+        },
+        computed: {
+            // statusClass：把连接状态映射成小圆点的颜色类（绿=成功/红=失败/灰=链接中）
+            statusClass() {
+                // 三种状态各自对应的样式类
+                return this.status == 2 ? 'is-on' : (this.status == 3 ? 'is-off' : 'is-wait');
+            }
+        },
+        mounted() {
+            this.initSocket();
+            // 确保有customer_id
+          if (!this.customerInfo.customer_id) {
+                this.customerInfo.customer_id = this.getGuestId();
+
+             }
+            // 关页面前把已读水位写一次，站点客服角标才不会把已看过的消息算成未读
+            window.addEventListener('beforeunload', () => this.markRead());
+
+        },
+        methods: {
+             // 获取或生成游客ID
+    getGuestId() {
+        let guestId = localStorage.getItem('guest_id');
+        if (!guestId) {
+            guestId = 'guest_'+Math.random().toString(36).substr(2, 9)+'_'+Date.now();
+            localStorage.setItem('guest_id', guestId);
+            document.cookie = `guest_id=${guestId}; max-age=${30*24*3600}; path=/`;
+        }
+        return guestId;
+    },
+            async initSocket() {
+                let res = await request.get('/addons/chat/index.Index/index', {goods_id: {$goodsId}});
+                this.offset = (res.data.server_time * 1000) - Date.now();
+
+
+                this.customerInfo = {
+                    customer_id: res.data.userInfo.id,
+                    customer_name: res.data.userInfo.name,
+                    customer_avatar: res.data.userInfo.avatar,
+                    seller_id: res.data.goodsInfo.seller_id
+                }
+
+                this.nowUser = res.data.userInfo.id
+                this.hotSales = res.data.hotSales
+                this.cus = res.data.cus
+                this.goodsInfo = res.data.goodsInfo
+
+                this.socket = io(window.location.host + ':{$port}');
+
+
+                this.socket.on('connect', () => {
+                    this.status = 2
+                    this.status_txt = '已连接'
+                    console.log('connect success');
+
+                    this.socket.emit(
+                        "CUSTOMER_LOGIN",
+                        encodeURI(JSON.stringify(this.customerInfo), "utf-8")
+                    );
+                });
+
+
+
+                this.socket.on('disconnect', () => {
+
+                    this.status = 3
+                    this.status_txt = '连接已断开'
+                });
+
+
+
+                    this.showChatLog();
+
+                this.socket.on("LOGIN_SUCCESS", (res) => {
+    this.kefuInfo = res;
+    this.showChatLog();
+    this.offline = false;
+
+    // 头部展示分配到的客服；头像为空时兜底默认 logo，避免裂图
+    if (!res.code) {
+        this.serviceKF = {
+            avatar: '/statics/images/logo.png',
+            name: '系统客服'
+        };
+    } else {
+        this.serviceKF.avatar = res.avatar || '/statics/images/logo.png';
+        this.serviceKF.name = res.name;
+    }
+
+    // 游客自动发送商品卡片
+    if (this.goodsInfo && this.customerInfo.customer_id.startsWith('guest_')) {
+        this.content = JSON.stringify(this.goodsInfo)
+        this.send('card');
+    }
+   });
+
+    this.socket.on("CHAT", (res) => {
+        console.log(res)
+              this.playSound();
+        res.time = res.time || this.getShortDate();
+        this.chatLog.push(res);
+        // 新消息带 id（服务端回填），立即更新已读水位——本页开着就算「已读」
+        this.markRead();
+        this.slide();
+                });
+
+
+            this.socket.on("KEFU_OFFLINE", () => {
+    this.offline = true;
+    // 添加系统提示消息
+    this.chatLog.push({
+        from_id: 'system',
+        from_name: '系统客服',
+        content: '客服当前不在线，您的消息将在客服上线后收到',
+        time: this.getShortDate(),
+        msg_type: 'text'
+    });
+    this.slide();
+});
+
+            },
+            // showTime：是否显示该条消息上方的时间——与上一条间隔超过 3 分钟才显示，避免每条都带时间刷屏
+            showTime(index) {
+                // 第一条永远显示时间
+                if (index === 0) return true;
+                // 取当前条与上一条的时间（推送与历史记录字段一致，都是 Y-m-d H:i）
+                const prev = this.chatLog[index - 1];
+                const cur = this.chatLog[index];
+                // replace 是为了 iOS Safari 能解析「2026-11-07 10:42」这种格式
+                const pt = new Date(String(prev.time).replace(/-/g, '/'));
+                const ct = new Date(String(cur.time).replace(/-/g, '/'));
+                // 任一为无效日期则显示时间行，宁多勿丢
+                if (isNaN(pt.getTime()) || isNaN(ct.getTime())) return true;
+                // 间隔大于 3 分钟才显示
+                return ct - pt > 3 * 60 * 1000;
+            },
+            // imgErr：头像加载失败时换成默认占位图，避免裂图
+            imgErr(e) {
+                // 防止占位图本身再失败导致死循环
+                if (e.target.dataset.fallback) return;
+                e.target.dataset.fallback = '1';
+                e.target.src = '/statics/images/avatar.png';
+            },
+            // markRead：把「已读水位」写进本地存储（格式：身份:最大已读消息id）。
+            // 站点客服角标拿它问后端「水位之后还有几条发给我的」，本页开着就一直是最新的
+            markRead() {
+                // 身份未就绪不写，避免写错键
+                if (!this.customerInfo.customer_id) return;
+                // 遍历记录取最大消息 id（socket 推送与历史记录都带 id）
+                let maxId = 0;
+                this.chatLog.forEach((item) => {
+                    // 只认有 id 的行（本地乐观插入的行没有 id）
+                    if (item.id && item.id > maxId) maxId = item.id;
+                });
+                // 身份:水位 存进本地，跨标签页共享
+                localStorage.setItem('chatReadId', this.customerInfo.customer_id + ':' + maxId);
+            },
+            // 滑动
+            slide() {
+                this.$nextTick(() => {
+                    setTimeout(() => {
+                        document.getElementById("content-box").scrollTop =
+                            document.getElementById("content-box").scrollHeight;
+                    }, 200);
+                });
+            },
+            // 播放声音
+            playSound() {
+                let src = '/static/voice/new_msg.wav';
+
+                if (!!window.ActiveXObject || 'ActiveXObject' in window) {
+                    // IE
+                    var embed = document.noticePlay
+                    if (embed) {
+                        embed.remove()
+                    }
+                    embed = document.createElement('embed')
+                    embed.setAttribute('name', 'noticePlay')
+                    embed.setAttribute('src', src)
+                    embed.setAttribute('autostart', true)
+                    embed.setAttribute('loop', false)
+                    embed.setAttribute('hidden', true)
+                    document.body.appendChild(embed)
+                    embed = document.noticePlay
+                    embed.volume = 100
+                } else {
+                    // 非IE
+                    var audio = document.createElement('audio')
+                    audio.setAttribute('hidden', true)
+                    audio.setAttribute('src', src)
+                    document.body.appendChild(audio)
+                    audio.addEventListener(
+                        'ended',
+                        function () {
+                            audio.parentNode.removeChild(audio)
+                        },
+                        false
+                    )
+                    audio.play()
+                }
+            },
+            // 展示聊天记录
+            async showChatLog(type) {
+                 // 确保customer_id存在
+        if (!this.logPage.customer_id) {
+            this.logPage.customer_id = this.getGuestId();
+        }
+
+                this.logPage.customer_id = this.customerInfo.customer_id
+                let res = await request.get('/addons/chat/index.Index/getChatLog', this.logPage)
+
+
+                if (type === 2) {
+                    this.chatLog = res.data.data.concat(this.chatLog);
+                } else {
+                    this.chatLog = res.data.data;
+                    this.slide();
+                }
+
+                this.chatLog.forEach((item, index) => {
+                    if (item.msg_type == 'card') {
+                        try {
+                            this.chatLog[index].content = JSON.parse(item.content)
+                        } catch (err) {}
+                    }
+                })
+
+                this.totalPages = res.data.last_page
+                // 历史里带 id 的行都是已读消息，刷新已读水位（2 秒一轮，保持最新）
+                this.markRead()
+                         setTimeout(() => {
+  this.$nextTick(() => this.showChatLog());
+}, 2000);
+
+
+
+            },
+            // 选择图标
+            face(item) {
+                this.content += item
+                this.showEmotion = false
+            },
+            // 展示
+            showFace() {
+                this.showEmotion = !this.showEmotion
+            },
+            // 消息发送
+            send(msType) {
+
+                let chatMessage = {
+                    from_id: this.customerInfo.customer_id,
+                    from_name: this.customerInfo.customer_name,
+                    from_avatar: this.customerInfo.customer_avatar,
+                    to_id: this.kefuInfo.code,
+                    to_name: this.kefuInfo.name,
+                    to_avatar: this.kefuInfo.avatar,
+                    content: this.content,
+                    msg_type: msType,
+                };
+
+
+
+                this.socket.emit("C2S", encodeURI(JSON.stringify(chatMessage), "utf-8"));
+                chatMessage.time = this.getShortDate();
+                this.content = "";
+                this.chatLog.push(chatMessage);
+                this.slide();
+            },
+            // 获取时间
+            getShortDate() {
+                const now = new Date(Date.now() + (this.offset || 0))
+                let month = now.getMonth() + 1
+                if (month < 10) {
+                    month = '0' + month
+                }
+                let day = now.getDate()
+                if (day < 10) {
+                    day = '0' + day
+                }
+                let hour = now.getHours()
+                if (hour < 10) {
+                    hour = '0' + hour
+                }
+                let minutes = now.getMinutes()
+                if (minutes < 10) {
+                    minutes = '0' + minutes
+                }
+
+                return now.getFullYear() + '-' + month + '-' + day + ' ' + hour + ':' + minutes
+            },
+            // 上传成功回调
+            successHandle(file) {
+                this.content = file.data.url
+                this.send('image')
+            },
+            getMore() {
+                this.logPage.page++;
+                if (this.logPage.page > this.totalPages) return;
+                this.showChatLog(2);
+            },
+        }
+    })
+</script>
+<style>
+    /* ===== 页面底：柔和渐变背景 + 居中卡片 ===== */
+    html, body { margin: 0; padding: 0; height: 100%; }
+    .chat-bg {
+        position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+        background: linear-gradient(160deg, #eef4fb 0%, #e3ecf7 55%, #dbe7f5 100%);
+        display: flex; align-items: center; justify-content: center;
+    }
+    .chat-box {
+        width: min(96vw, 980px); height: min(88vh, 780px);
+        background: #fff; border-radius: 16px; overflow: hidden;
+        box-shadow: 0 18px 60px rgba(10, 111, 214, .18), 0 2px 8px rgba(10, 111, 214, .08);
+        display: flex; flex-direction: column;
+    }
+
+    /* ===== 顶部：品牌蓝头部 ===== */
+    .chat-head {
+        flex-shrink: 0; height: 64px; padding: 0 20px; box-sizing: border-box;
+        background: linear-gradient(135deg, #0a6fd6 0%, #2f80e8 100%);
+        display: flex; align-items: center; justify-content: space-between; color: #fff;
+    }
+    .chat-head__left { display: flex; align-items: center; }
+    .chat-head__avatar {
+        width: 40px; height: 40px; border-radius: 50%; object-fit: cover;
+        border: 2px solid rgba(255, 255, 255, .65); background: #fff;
+    }
+    .chat-head__meta { margin-left: 12px; }
+    .chat-head__name { font-size: 16px; font-weight: 600; letter-spacing: .5px; }
+    .chat-head__sub { font-size: 12px; opacity: .92; margin-top: 3px; display: flex; align-items: center; }
+    .chat-dot { width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; display: inline-block; }
+    .chat-dot.is-on { background: #52e19f; box-shadow: 0 0 6px rgba(82, 225, 159, .9); }
+    .chat-dot.is-off { background: #ff8a8a; }
+    .chat-dot.is-wait { background: #ffd47d; }
+    .chat-head__tag {
+        font-size: 12px; padding: 5px 12px; border-radius: 999px;
+        background: rgba(255, 255, 255, .16); border: 1px solid rgba(255, 255, 255, .35);
+    }
+
+    /* ===== 主体两栏 ===== */
+    .chat-body { flex: 1; display: flex; min-height: 0; }
+    .chat-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+
+    /* ===== 消息流 ===== */
+    .chat-scroll {
+        flex: 1; overflow-y: auto; padding: 18px 22px 10px;
+        background: #f6f8fc; box-sizing: border-box;
+    }
+    .chat-scroll::-webkit-scrollbar { width: 6px; }
+    .chat-scroll::-webkit-scrollbar-thumb { background: #d3dcea; border-radius: 3px; }
+    .get-more {
+        display: block; width: 84px; margin: 0 auto 12px; text-align: center;
+        font-size: 12px; color: #8a97a8; background: #e9eef6; border-radius: 999px;
+        padding: 5px 0; cursor: pointer;
+    }
+    .get-more:hover { color: #0a6fd6; }
+
+    /* 空状态 */
+    .chat-empty { text-align: center; padding: 70px 0 40px; color: #9aa7b8; }
+    .chat-empty__icon { font-size: 44px; margin-bottom: 12px; }
+    .chat-empty__tit { font-size: 15px; color: #5b6a7d; margin: 0 0 6px; }
+    .chat-empty__sub { font-size: 12px; margin: 0; }
+
+    /* 消息条目：自己右侧、客服左侧 */
+    .chat-item { margin-bottom: 16px; }
+    .chat-time { text-align: center; color: #a8b3c2; font-size: 12px; margin: 6px 0 12px; }
+    .chat-row { display: flex; align-items: flex-start; }
+    .chat-item.is-me .chat-row { flex-direction: row-reverse; }
+    .chat-avatar {
+        width: 38px; height: 38px; border-radius: 50%; object-fit: cover; flex-shrink: 0;
+        background: #fff; box-shadow: 0 1px 4px rgba(10, 111, 214, .15);
+    }
+    .chat-item.is-me .chat-avatar { margin-left: 12px; }
+    .chat-item:not(.is-me) .chat-avatar { margin-right: 12px; }
+    .chat-bubble-wrap { max-width: 62%; }
+    .chat-bubble {
+        display: inline-block; padding: 10px 14px; font-size: 14px; line-height: 1.6;
+        word-break: break-all; white-space: pre-wrap; text-align: left;
+        background: #fff; color: #2b3543; border: 1px solid #e8eef6;
+        border-radius: 12px 12px 12px 4px; box-shadow: 0 1px 3px rgba(31, 56, 88, .06);
+    }
+    .chat-item.is-me .chat-bubble {
+        background: linear-gradient(135deg, #0a6fd6, #2f80e8); color: #fff; border: none;
+        border-radius: 12px 12px 4px 12px; box-shadow: 0 4px 12px rgba(10, 111, 214, .28);
+    }
+    .chat-bubble.is-img { padding: 5px; background: #fff; }
+    .chat-bubble.is-img img { max-width: 200px; max-height: 200px; border-radius: 8px; display: block; }
+
+    /* 商品卡片 */
+    .goods-card {
+        display: inline-flex; flex-direction: column; width: 200px; overflow: hidden;
+        background: #fff; border: 1px solid #e8eef6; border-radius: 12px;
+        box-shadow: 0 2px 8px rgba(31, 56, 88, .08);
+    }
+    .goods-card__img { width: 100%; height: 130px; object-fit: cover; display: block; }
+    .goods-card__name {
+        padding: 9px 11px 3px; color: #2b3543; font-size: 13px; line-height: 1.45;
+        overflow: hidden; text-overflow: ellipsis;
+        display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    }
+    .goods-card__price { padding: 2px 11px 10px; color: #e93323; font-size: 17px; font-weight: 600; }
+
+    /* ===== 输入区 ===== */
+    .chat-input { flex-shrink: 0; border-top: 1px solid #edf1f7; background: #fff; padding: 8px 18px 12px; box-sizing: border-box; }
+    .chat-input__bar { display: flex; align-items: center; height: 34px; }
+    .chat-bar-icon { font-size: 20px; color: #7c8aa0; cursor: pointer; margin-right: 16px; }
+    .chat-bar-icon:hover { color: #0a6fd6; }
+    .chat-upload { line-height: 1; }
+    .chat-input__tip { margin-left: auto; font-size: 12px; color: #b3bdcc; }
+    .textarea-box { position: relative; }
+    .textarea-box textarea {
+        width: 100%; box-sizing: border-box; height: 74px; resize: none; border: none;
+        background: transparent; font-size: 14px; color: #2b3543; line-height: 1.6;
+        padding: 6px 2px; outline: none; font-family: inherit; display: block;
+    }
+    .send-btn { position: absolute; right: 0; bottom: 0; }
+    .chat-send {
+        border: none; cursor: pointer; color: #fff; font-size: 14px; letter-spacing: 4px;
+        padding: 8px 26px; border-radius: 999px;
+        background: linear-gradient(135deg, #0a6fd6, #2f80e8);
+        box-shadow: 0 4px 12px rgba(10, 111, 214, .3); transition: transform .15s, box-shadow .15s;
+    }
+    .chat-send:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(10, 111, 214, .38); }
+    .chat-send:active { transform: translateY(0); }
+
+    /* 表情面板 */
+    .face-div {
+        position: absolute; top: -216px; left: 0; width: 380px; height: 200px; overflow-y: auto;
+        display: flex; flex-wrap: wrap; align-content: flex-start; z-index: 999;
+        background: #fff; border: 1px solid #e8eef6; border-radius: 12px;
+        box-shadow: 0 10px 30px rgba(31, 56, 88, .16); padding: 8px; box-sizing: border-box;
+    }
+    .face-item { width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; font-size: 21px; cursor: pointer; border-radius: 6px; }
+    .face-item:hover { background: #eef4fb; }
+
+    /* ===== 侧栏 ===== */
+    .chat-aside {
+        width: 216px; flex-shrink: 0; border-left: 1px solid #edf1f7; padding: 16px 14px;
+        box-sizing: border-box; display: flex; flex-direction: column; align-items: center;
+        overflow-y: auto; background: #fbfcfe;
+    }
+    .chat-aside__tit { margin: 0 0 12px; font-size: 14px; color: #5b6a7d; font-weight: 600; }
+    .cqr { display: flex; flex-direction: column; align-items: center; margin-bottom: 14px; }
+    .cqr__img { width: 150px; height: 150px; object-fit: contain; border-radius: 10px; border: 1px solid #eef2f8; }
+    .cqr__label { margin: 6px 0 0; font-size: 12px; color: #7c8aa0; }
+    .chat-aside__note { margin-top: auto; text-align: center; font-size: 12px; color: #a8b3c2; line-height: 1.9; }
+    .chat-aside__note p { margin: 0; }
+
+    /* ===== 窄屏适配 ===== */
+    @media (max-width: 768px) {
+        .chat-box { width: 100%; height: 100%; border-radius: 0; }
+        .chat-aside { display: none; }
+        .chat-bubble-wrap { max-width: 76%; }
+    }
+</style>
+</body>
+</html>

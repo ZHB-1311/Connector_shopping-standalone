@@ -1,0 +1,19 @@
+/* admin-font.css —— 后台字号基线
+   与前台 2026-10-28「全站字体 +0.5px」保持一致：
+   1) Element Plus 的 6 档字号变量各 +0.5px（组件库内部全部用这组变量）；
+   2) body 基线同步 +0.5px，让未显式设字号的文本一起变大。
+   组件里写死的 px 字号由 scripts/bump-font-size.mjs 批量调整，改完这个文件要同步跑一次。 */
+
+html:root {
+  --el-font-size-extra-small: 12.5px;
+  --el-font-size-small: 13.5px;
+  --el-font-size-base: 14.5px;
+  --el-font-size-medium: 16.5px;
+  --el-font-size-large: 18.5px;
+  --el-font-size-extra-large: 20.5px;
+}
+
+/* 原为浏览器默认 16px，同步 +0.5；el 组件自身仍走上面的变量 */
+body {
+  font-size: 16.5px;
+}

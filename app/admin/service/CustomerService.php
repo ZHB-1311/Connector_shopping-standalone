@@ -1,0 +1,86 @@
+<?php
+// +----------------------------------------------------------------------
+// | SparkShop 坚持做优秀的商城系统
+// +----------------------------------------------------------------------
+// | Copyright (c) 2022~2099 http://sparkshop.cn All rights reserved.
+// +----------------------------------------------------------------------
+// | Licensed ( http://www.apache.org/licenses/LICENSE-2.0 )
+// +----------------------------------------------------------------------
+// | Author: NickBai  <1902822973@qq.com>
+// +----------------------------------------------------------------------
+namespace app\admin\service;
+
+use app\admin\validate\WebsiteSliderValidate;
+use app\common\model\system\Customer;
+use think\db\exception\DbException;
+use think\exception\ValidateException;
+
+class CustomerService
+{
+    /**
+     * 获取轮播列表
+     * @param array $param
+     * @return array
+     * @throws DbException
+     */
+    public function getList(array $param): array
+    {
+        $limit = $param['limit'];
+        $name = $param['name'];
+
+        $where = [];
+        if (!empty($name)) {
+            $where[] = ['name', 'like', '%' . $name . '%'];
+        }
+
+        $websiteSliderModel = new Customer();
+        $list = $websiteSliderModel->where($where)->order('ord1 desc')->paginate($limit);
+
+        return dataReturn(0, 'success', $list);
+    }
+
+    /**
+     * 添加轮播图
+     * @param array $param
+     * @return array
+     */
+    public function addSlider(array $param): array
+    {
+
+
+        $websiteSliderModel = new Customer();
+        $has = $websiteSliderModel->checkUnique([
+            'name' => $param['name']
+        ])['data'];
+
+        if (!empty($has)) {
+            return dataReturn(-2, '轮播描述已经存在');
+        }
+
+       $param['status'] = 1;
+        return $websiteSliderModel->insertOne($param);
+    }
+
+    /**
+     * 编辑轮播图
+     * @param array $param
+     * @return array
+     */
+    public function editSlider(array $param): array
+    {
+
+
+        $websiteSliderModel = new Customer();
+
+        $where[] = ['id', '<>', $param['id']];
+        $where[] = ['name', '=', $param['name']];
+        $has = $websiteSliderModel->checkUnique($where)['data'];
+
+        if (!empty($has)) {
+            return dataReturn(-2, '轮播描述已经存在');
+        }
+
+
+        return $websiteSliderModel->updateById($param, $param['id']);
+    }
+}

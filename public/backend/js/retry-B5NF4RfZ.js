@@ -1,0 +1,1 @@
+async function w(e,a=[2e3,5e3]){var r;const s=a.slice();for(;;)try{return await e()}catch(t){const i=(r=t==null?void 0:t.response)==null?void 0:r.status;if(!((t==null?void 0:t.isAxiosError)&&(!i||i>=500))||!s.length)throw t;const o=s.shift();await new Promise(n=>setTimeout(n,o))}}export{w};

@@ -1,0 +1,525 @@
+/* ==========================================================================
+   用户中心（/user/**）统一页面样式
+   - 页面壳：.content_detail 只负责定位，视觉全部交给 .uc-* 卡片
+   - 颜色 / 圆角 / 阴影 / 字号一律取 main.css 的设计令牌，保证与全站一致
+   ========================================================================== */
+
+/* ---------- 1. 页面壳 ---------- */
+/* 旧主题把 content_detail 画成一块白底大卡；新结构改为「透明容器 + 多张白卡」 */
+.user_content .content_detail {
+  width: 970px;
+  min-height: 0;
+  margin-left: 20px;
+  padding: 0;
+  float: left;
+  box-sizing: border-box;
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+}
+.uc-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.uc-stack > * {
+  min-width: 0;
+}
+
+/* ---------- 2. 页头 ---------- */
+.uc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 22px;
+  border-radius: var(--r-md);
+  background: var(--c-card);
+  box-shadow: var(--sh-soft);
+}
+.uc-head__txt {
+  min-width: 0;
+}
+.uc-head__ttl {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  color: var(--c-ink);
+  font-size: 18.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.uc-head__ttl::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 4px;
+  height: 18px;
+  border-radius: 4px;
+  background: var(--c-accent);
+}
+.uc-head__sub {
+  margin: 6px 0 0 14px;
+  color: var(--c-label);
+  font-size: 13px;
+}
+.uc-head__acts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+/* ---------- 3. 卡片 ---------- */
+.uc-card {
+  border-radius: var(--r-md);
+  background: var(--c-card);
+  box-shadow: var(--sh-soft);
+}
+.uc-card__hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 15px 22px;
+  border-bottom: 1px solid var(--c-line);
+}
+.uc-card__hd h2,
+.uc-card__hd h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: 15.5px;
+  font-weight: 700;
+}
+.uc-card__hd h2::before,
+.uc-card__hd h3::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 3px;
+  height: 15px;
+  border-radius: 3px;
+  background: var(--c-accent);
+}
+.uc-card__hd .uc-cnt {
+  padding: 1px 9px;
+  border-radius: var(--r-pill);
+  background: var(--c-line-2);
+  color: var(--c-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.uc-card__bd {
+  padding: 18px 22px;
+}
+.uc-card__bd--flush {
+  padding: 0;
+}
+.uc-card__ft {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 22px;
+  border-top: 1px solid var(--c-line);
+  background: var(--c-bg);
+  border-radius: 0 0 var(--r-md) var(--r-md);
+}
+
+/* ---------- 4. 分段标签（Tab） ---------- */
+.uc-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--r-pill);
+  background: var(--c-line-2);
+}
+.uc-tabs__btn {
+  height: 32px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--c-muted);
+  font-family: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  text-decoration: none;
+  transition: var(--ease);
+}
+.uc-tabs__btn:hover {
+  color: var(--c-accent);
+}
+.uc-tabs__btn.is-on {
+  background: var(--c-card);
+  color: var(--c-accent);
+  font-weight: 600;
+  box-shadow: 0 1px 4px rgba(11, 31, 51, 0.1);
+}
+.uc-tabs__btn i {
+  margin-left: 5px;
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  background: var(--c-hot-soft);
+  color: var(--c-hot);
+  font-size: 11.5px;
+  font-style: normal;
+}
+
+/* ---------- 5. 表格 ---------- */
+.uc-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+}
+.uc-table th {
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--c-line);
+  background: var(--c-bg);
+  color: var(--c-muted);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+.uc-table th:first-child {
+  border-radius: var(--r-sm) 0 0 0;
+}
+.uc-table th:last-child {
+  border-radius: 0 var(--r-sm) 0 0;
+  text-align: right;
+}
+.uc-table td {
+  padding: 13px 14px;
+  border-bottom: 1px solid var(--c-line);
+  color: var(--c-ink-2);
+  font-size: 14px;
+  vertical-align: middle;
+}
+.uc-table td:last-child {
+  text-align: right;
+}
+.uc-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.uc-table tbody tr {
+  transition: background 0.18s ease;
+}
+.uc-table tbody tr:hover {
+  background: var(--c-bg);
+}
+.uc-table .uc-col-act {
+  white-space: nowrap;
+}
+.uc-table .uc-col-act .u-btn {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+/* ---------- 6. 状态标签 ---------- */
+.uc-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: var(--r-pill);
+  background: var(--c-line-2);
+  color: var(--c-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.uc-badge::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.uc-badge--ok {
+  background: var(--c-green-soft);
+  color: var(--c-green);
+}
+.uc-badge--wait {
+  background: var(--c-warn-soft);
+  color: var(--c-warn);
+}
+.uc-badge--hot {
+  background: var(--c-hot-soft);
+  color: var(--c-hot);
+}
+.uc-badge--info {
+  background: var(--c-accent-soft);
+  color: var(--c-accent);
+}
+.uc-badge--muted {
+  background: var(--c-line-2);
+  color: var(--c-label);
+}
+
+/* ---------- 7. 空状态 ---------- */
+.uc-empty {
+  padding: 58px 20px;
+  text-align: center;
+}
+.uc-empty__ico {
+  display: inline-flex;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 12px;
+  color: var(--c-line);
+}
+.uc-empty__ico svg {
+  width: 100%;
+  height: 100%;
+}
+.uc-empty p {
+  margin: 0;
+  color: var(--c-label);
+  font-size: 13.5px;
+}
+.uc-empty .u-btn {
+  margin-top: 16px;
+}
+
+/* ---------- 8. 表单 ---------- */
+.uc-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.uc-field {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.uc-field__label {
+  flex: 0 0 auto;
+  width: 96px;
+  padding-top: 10px;
+  color: var(--c-muted);
+  font-size: 14px;
+  text-align: right;
+}
+.uc-field__label .uc-req {
+  margin-right: 3px;
+  color: var(--c-hot);
+}
+.uc-field__body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.uc-field__hint {
+  margin: 6px 0 0;
+  color: var(--c-label);
+  font-size: 12.5px;
+}
+.uc-input,
+.uc-select,
+.uc-textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-sm);
+  background: var(--c-card);
+  color: var(--c-ink-2);
+  font-family: inherit;
+  font-size: 14px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.uc-input,
+.uc-select {
+  height: 40px;
+  padding: 0 12px;
+}
+.uc-select {
+  cursor: pointer;
+}
+.uc-textarea {
+  padding: 10px 12px;
+  line-height: 1.65;
+  resize: vertical;
+}
+.uc-input::placeholder,
+.uc-textarea::placeholder {
+  color: #a7b4c4;
+}
+.uc-input:focus,
+.uc-select:focus,
+.uc-textarea:focus {
+  border-color: var(--c-accent);
+  box-shadow: 0 0 0 3px rgba(10, 111, 214, 0.1);
+  outline: 0;
+}
+.uc-field--sm .uc-input,
+.uc-field--sm .uc-select {
+  width: 200px;
+}
+.uc-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--c-muted);
+  font-size: 14px;
+  cursor: pointer;
+}
+.uc-check input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--c-accent);
+  cursor: pointer;
+}
+.uc-radios {
+  display: inline-flex;
+  align-items: center;
+  gap: 20px;
+  height: 40px;
+}
+.uc-radios label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--c-muted);
+  font-size: 14px;
+  cursor: pointer;
+}
+.uc-radios input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--c-accent);
+  cursor: pointer;
+}
+.uc-form__acts {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+/* ---------- 9. 缩略图（失败时自动露出占位图标） ---------- */
+.uc-thumb {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 64px;
+  height: 64px;
+  overflow: hidden;
+  border-radius: var(--r-sm);
+  background: var(--c-bg);
+  color: var(--c-line);
+}
+.uc-thumb svg {
+  width: 26px;
+  height: 26px;
+}
+.uc-thumb img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.uc-thumb--sm {
+  width: 48px;
+  height: 48px;
+}
+.uc-thumb--sm svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* ---------- 10. 通用小件 ---------- */
+.uc-money {
+  color: var(--c-price);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.uc-money i {
+  margin-right: 1px;
+  font-size: 11.5px;
+  font-style: normal;
+}
+.uc-muted {
+  color: var(--c-label);
+}
+.uc-strong {
+  color: var(--c-ink-2);
+  font-weight: 600;
+}
+.uc-num {
+  font-variant-numeric: tabular-nums;
+}
+.uc-divider {
+  height: 1px;
+  background: var(--c-line);
+}
+.uc-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.uc-row--between {
+  justify-content: space-between;
+}
+.uc-pager {
+  display: flex;
+  justify-content: flex-end;
+}
+.uc-pager .list_pagination {
+  margin: 0;
+}
+
+/* ---------- 11. 商品行（订单/收藏/售后共用） ---------- */
+.uc-goods {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 0;
+}
+.uc-goods + .uc-goods {
+  border-top: 1px dashed var(--c-line);
+}
+.uc-goods__main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.uc-goods__name {
+  display: block;
+  overflow: hidden;
+  color: var(--c-ink-2);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.uc-goods__name:hover {
+  color: var(--c-accent);
+}
+.uc-goods__meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 5px;
+  color: var(--c-label);
+  font-size: 12.5px;
+}
+.uc-goods__price {
+  flex: 0 0 auto;
+  text-align: right;
+}
+
+/* ---------- 12. 响应式 ---------- */
+@media (max-width: 1240px) {
+  .user_content .content_detail {
+    width: auto;
+    float: none;
+    margin-left: 0;
+  }
+}

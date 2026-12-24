@@ -1,0 +1,74 @@
+/* 商户端主题：按旧站（SCUI）观感收敛 Element Plus 的默认值。
+   只做「观感」层面的覆盖，业务样式留在各自页面内。 */
+:root {
+  --m-sidebar: #1e2b3c;
+  --m-sidebar-deep: #17222f;
+  --m-sidebar-active: #26374b;
+  --m-primary: #409eff;
+  --m-bg: #f0f2f5;
+  --m-panel: #ffffff;
+  --m-border: #e6e8eb;
+  --m-text: #303133;
+  --m-muted: #909399;
+  --m-radius: 3px;
+}
+
+html, body, #app { height: 100%; margin: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', Arial, sans-serif;
+  font-size: 13px;
+  color: var(--m-text);
+  background: var(--m-bg);
+}
+
+/* 页面通用骨架 */
+.m-page { padding: 12px; }
+.m-panel {
+  background: var(--m-panel);
+  border: 1px solid var(--m-border);
+  border-radius: var(--m-radius);
+  padding: 12px;
+}
+.m-panel + .m-panel { margin-top: 10px; }
+
+/* 状态页签（旧站：下划线式，选中蓝字 + 粗底线） */
+.m-status-tabs { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--m-border); padding-bottom: 0; flex-wrap: wrap; }
+.m-status-tabs .tab {
+  position: relative; padding: 8px 16px; background: none; border: 0; cursor: pointer;
+  font-size: 13px; color: #606266; border-radius: 2px 2px 0 0;
+}
+.m-status-tabs .tab:hover { color: var(--m-primary); }
+.m-status-tabs .tab.active { color: var(--m-primary); font-weight: 600; background: #ecf5ff; }
+.m-status-tabs .tab.active::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--m-primary);
+}
+.m-status-tabs .tab .num { margin-left: 2px; }
+
+/* 筛选行 */
+.m-filter { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.m-filter .field { display: inline-flex; align-items: center; gap: 6px; }
+.m-filter .field > label { color: #606266; white-space: nowrap; }
+
+/* 工具条 */
+.m-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+.m-toolbar .spacer { flex: 1; }
+.m-toolbar .sel { color: var(--m-muted); font-size: 12px; }
+
+/* 旧站的橙色导入 / 导出按钮 */
+.el-button.m-btn-orange {
+  color: #e6a23c; border-color: #f3c98b; background: #fdf6ec;
+}
+.el-button.m-btn-orange:hover { color: #fff; background: #e6a23c; border-color: #e6a23c; }
+
+/* 表格：行高与字号按旧站收紧 */
+.el-table { font-size: 13px; }
+.el-table th.el-table__cell { background: #fafafa; color: #606266; font-weight: 600; }
+.el-table .cell { line-height: 20px; }
+
+/* 卡片 / 输入控件圆角收敛 */
+.el-card { border-radius: var(--m-radius); }
+.el-button { border-radius: var(--m-radius); }
+.el-input__wrapper, .el-textarea__inner, .el-select__wrapper { border-radius: var(--m-radius); }
+
+/* 商品缩略图占位 */
+.m-thumb { width: 48px; height: 48px; border-radius: 2px; border: 1px solid var(--m-border); background: #fafafa; }

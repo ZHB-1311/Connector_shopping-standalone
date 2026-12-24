@@ -1,0 +1,10 @@
+# 后台入口页禁止缓存：每次部署入口 chunk 名都会变，
+# 浏览器缓存 index.html 会让运营一直跑旧前端（反复「改了没生效」的根因）。
+# 带 hash 的 js/css 仍可长期缓存，所以只针对 index.html。
+<IfModule mod_headers.c>
+  <FilesMatch "^index\.html$">
+    Header set Cache-Control "no-cache, no-store, must-revalidate"
+    Header set Pragma "no-cache"
+    Header set Expires "0"
+  </FilesMatch>
+</IfModule>

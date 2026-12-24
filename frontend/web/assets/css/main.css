@@ -1,0 +1,467 @@
+/* =========================================================
+   全局设计系统（统一全站视觉，减少模块间的割裂感）
+   基础工具样式：视觉主体由旧主题 CSS（/statics/home/default/css/*）提供。
+   这里只保留与主题不冲突的工具类与设计令牌，避免覆盖主题布局。
+   层次：1) 设计令牌  2) 基础归一  3) 共享工具类  4) 旧主题对齐
+   ========================================================= */
+
+/* ========== 1. 设计令牌 ========== */
+:root {
+  /* ===== 设计令牌（唯一真源） ===== */
+  --c-bg: #f4f7fa;
+  --c-card: #ffffff;
+  --c-ink: #0b1f33;
+  --c-ink-2: #16324d;
+  --c-muted: #5a6b80;
+  --c-label: #8b98a9;
+  --c-line: #e4eaf1;
+  --c-line-2: #eef2f7;
+  --c-price: #c2410c;
+  --c-price-soft: #fdf1e7;
+  --c-accent: #0a6fd6;
+  --c-accent-dark: #0757a8;
+  --c-accent-light: #3b9ae8;
+  --c-accent-soft: #e9f1fc;
+  --c-sale: #0a6fd6;
+  --c-hot: #d92d20;
+  --c-hot-soft: #fdeceb;
+  --c-green: #0f8a4d;
+  --c-green-soft: #e6f5ec;
+  --c-warn: #d97706;
+  --c-warn-soft: #fdf6e8;
+  --c-blue-soft: #eaf1fb;
+
+  /* 深色区（页脚 / 品牌带）统一令牌 */
+  --c-dark: #0b1f33;
+  --c-dark-line: rgba(148, 163, 184, 0.16);
+  --c-dark-ink: #dbe6f0;
+  --c-dark-muted: #93a6ba;
+  --c-dark-dim: #5f7488;
+
+  /* 圆角 */
+  --r-xs: 3px;
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-pill: 999px;
+
+  /* 阴影 */
+  --sh-card: 0 1px 2px rgba(11, 31, 51, 0.05), 0 4px 16px rgba(11, 31, 51, 0.05);
+  --sh-hover: 0 2px 4px rgba(11, 31, 51, 0.06), 0 12px 32px rgba(11, 31, 51, 0.12);
+  --sh-soft: 0 1px 2px rgba(11, 31, 51, 0.04), 0 4px 14px rgba(11, 31, 51, 0.05);
+  --sh-soft-hover: 0 2px 4px rgba(11, 31, 51, 0.05), 0 10px 26px rgba(11, 31, 51, 0.1);
+
+  /* 动效 */
+  --ease: all 0.2s ease-in-out;
+
+  /* 字号阶梯（全站排版层级，禁止再写死 font-size）
+     2026-09-29 用户要求「整体字号大一号」：各档统一 +1px；
+     2026-10-28 再要求「全部字体大一丢丢」，各档与组件内 px 字号统一 +0.5px */
+  --fs-xs: 13.5px;
+  --fs-sm: 15.5px;
+  --fs-md: 17.5px;
+  --fs-lg: 21.5px;
+  --fs-xl: 29.5px;
+  --fs-2xl: 42.5px;
+
+  /* 字体 */
+  --font-sans: Inter, Roboto, 'HarmonyOS Sans SC', 'HarmonyOS Sans', -apple-system, BlinkMacSystemFont,
+    'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  /* 工业科技感：等宽字体（B2B 数据区专用） */
+  --font-mono: 'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace;
+
+  /* 布局 */
+  --max: 1560px;
+
+  /* ===== 兼容别名（旧名 → 规范名；仅为不打断既有引用保留，新代码勿用） ===== */
+  --primary: var(--c-accent);
+  --primary-dark: var(--c-accent-dark);
+  --text: var(--c-ink);
+  --text-3: var(--c-label);
+  --border: var(--c-line);
+  --radius: var(--r-sm);
+}
+
+/* ========== 2. 基础归一 ========== */
+/* 数字统一使用等宽数字，料号 / 价格排列更整齐 */
+.site .num,
+.site .sku,
+.site .tabular {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum';
+}
+/* 料号 / 编号使用等宽字体（工业科技感） */
+.site .mono,
+.site .sku {
+  font-family: var(--font-mono);
+  letter-spacing: 0.01em;
+}
+.site .sku {
+  color: var(--c-muted);
+}
+/* 弥散阴影卡片（新重构模块统一使用） */
+.site .soft-card {
+  background: var(--c-card);
+  border-radius: var(--r-md);
+  box-shadow: var(--sh-soft);
+}
+/* 统一交互焦点环，避免各页默认 outline 不一致 */
+.site a:focus-visible,
+.site button:focus-visible,
+.site input:focus-visible,
+.site select:focus-visible,
+.site textarea:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 2px;
+}
+/* 统一选中色 */
+.site ::selection {
+  background: rgba(0, 148, 232, 0.18);
+}
+/* 统一细滚动条（内容区） */
+.site * {
+  scrollbar-width: thin;
+  scrollbar-color: #d7dde6 transparent;
+}
+.site *::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.site *::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: #d7dde6;
+}
+.site *::-webkit-scrollbar-thumb:hover {
+  background: #c2cad6;
+}
+.site *::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ========== 3. 共享工具类（各页可复用，保持一致的观感） ========== */
+/* 区块标题：品牌色竖条 + 粗体 */
+.site .u-section-title {
+  position: relative;
+  margin: 0;
+  padding-left: 14px;
+  color: var(--c-ink);
+  font-size: 24.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.site .u-section-title::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 4px;
+  height: 22px;
+  border-radius: 4px;
+  background: var(--c-accent);
+}
+/* 胶囊标签 */
+.site .u-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: var(--r-pill);
+  background: var(--c-line-2);
+  color: var(--c-muted);
+  font-size: 13.5px;
+  line-height: 20px;
+  text-decoration: none;
+  transition: var(--ease);
+}
+.site .u-pill:hover {
+  background: var(--c-accent-soft);
+  color: var(--c-accent);
+}
+.site .u-pill.is-on {
+  background: var(--c-accent);
+  color: #fff;
+}
+/* 按钮 */
+.site .u-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 16px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-xs);
+  background: var(--c-card);
+  color: var(--c-muted);
+  font-family: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  text-decoration: none;
+  transition: var(--ease);
+}
+.site .u-btn:hover {
+  border-color: var(--c-accent);
+  color: var(--c-accent);
+}
+.site .u-btn.is-primary {
+  border-color: var(--c-accent);
+  background: var(--c-accent);
+  color: #fff;
+}
+.site .u-btn.is-primary:hover {
+  border-color: var(--c-accent-dark);
+  background: var(--c-accent-dark);
+  color: #fff;
+}
+/* 价格 */
+.site .u-price {
+  display: inline-flex;
+  align-items: baseline;
+  color: var(--c-price);
+}
+.site .u-price b {
+  font-size: 18.5px;
+  font-weight: 700;
+  line-height: 1;
+}
+.site .u-price i {
+  font-size: 12.5px;
+  font-style: normal;
+}
+/* 库存状态点 */
+.site .u-stock {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--c-label);
+}
+.site .u-stock::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--c-line);
+}
+.site .u-stock.is-in {
+  color: var(--c-green);
+}
+.site .u-stock.is-in::before {
+  background: var(--c-green);
+}
+.site .u-stock.is-low {
+  color: var(--c-warn);
+}
+.site .u-stock.is-low::before {
+  background: var(--c-warn);
+}
+
+/* 加载失败的图片：隐藏破图与 alt 文字，露出容器底色（标记见 app.vue） */
+.site img.is-imgfail {
+  visibility: hidden;
+}
+
+/* 骨架屏 */
+@keyframes skel-shine {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+.site .skeleton {
+  background: linear-gradient(90deg, var(--c-line) 25%, var(--c-line-2) 37%, var(--c-line) 63%);
+  background-size: 400% 100%;
+  animation: skel-shine 1.4s ease infinite;
+  border-radius: var(--r-sm);
+}
+
+.clear { clear: both; }
+.clearfix::after { content: ''; display: table; clear: both; }
+
+/* 页面整体撑满视口，内容不足时页脚仍贴底（避免页脚跑到页面中间） */
+html, body { min-height: 100%; }
+/* 全站字号基线整体上调一档（rem / 继承文本随之变大） */
+html { font-size: 17.5px; }
+body { font-size: 15.5px; }
+/* 页面底色与旧主题 style.css 的 body 背景一致（dev 下旧 CSS 代理不到，避免露出透明画布） */
+body { background: #f5f5f7; }
+.site { min-height: 100vh; display: flex; flex-direction: column; }
+.site > .site-main { flex: 1 0 auto; width: 100%; }
+
+/* 修正首页“最新成交/品牌商/入驻会员”三列因双 margin 溢出换行的问题 */
+.index-price-list .container .product-box ul.i-seller-list,
+.index-price-list .container .product-box ul.i-brand-list { margin-left: 0; }
+
+/* 兼容尚未按旧模板改造的页面（迁移完成后可删） */
+.grid { display: grid; gap: 14px; }
+.grid-5 { grid-template-columns: repeat(5, 1fr); }
+.grid-4 { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 992px) { .grid-5, .grid-4 { grid-template-columns: repeat(2, 1fr); } }
+.muted { color: var(--c-label); }
+.price { color: var(--c-accent); font-weight: 700; }
+.price .unit { font-size: 12.5px; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 9px 20px; border-radius: var(--r-sm); border: 1px solid var(--c-line);
+  background: var(--c-card); color: var(--c-ink); cursor: pointer; font-size: 14.5px;
+}
+.btn:hover { border-color: var(--c-accent); color: var(--c-accent); }
+.btn-primary { background: var(--c-accent); border-color: var(--c-accent); color: #fff; }
+.btn-primary:hover { background: var(--c-accent-dark); border-color: var(--c-accent-dark); color: #fff; }
+
+/* ===== Header 各页统一（对齐产品目录）===== */
+/* 容器宽度：原规则只在产品目录/首页加载的 index.css 中，这里全局生效，
+   避免各页 header 宽度不一致（产品目录 1560px、其它页 1200px）。 */
+@media (min-width: 1200px) {
+  .site .container, .site .container-sm, .site .container-md, .site .container-lg, .site .container-xl { max-width: 1200px; }
+}
+@media (min-width: 1600px) {
+  .site .container, .site .container-sm, .site .container-md, .site .container-lg, .site .container-xl, .site .container-xxl { max-width: 1560px; }
+  .site .middle-header.middle-header-style-two,
+  .site .navbar-area { width: 1560px; }
+  .site .tops { width: 780px; float: left; margin: 24px 15px 0 102px; }
+  .site .middle-header.middle-header-style-two .logo { margin: 21px 0 0 17px; width: 288px; height: 78px; float: left; }
+  .site .middle-header .wish-cart { float: right; width: 250px; margin: 5px 17px 0 0; position: relative; top: -3px; }
+}
+/* 频道页主容器宽度对齐全站 1560 网格（部分频道页自带 max-width:1200px，与 header 不一致） */
+@media (min-width: 1600px) {
+  .site .purchase-listing-container,
+  .site .supply-container,
+  .site .supply-demand-container,
+  .site .product-page,
+  .site .procurement-system,
+  .site .quotation-panel,
+  .site .leftm {
+    width: 1560px !important;
+    max-width: 1560px !important;
+  }
+}
+
+/* 抵消 brand.css 给 header 单独加的下边框，各页保持一致；并给 header 与下方 Banner 留出外边距 */
+.site .header-area { border-bottom: 0; margin-bottom: 20px; }
+/* header 自包含浮动子元素，避免高度塌陷导致下方 Banner 上移/被遮挡 */
+.site .header-area .middle-header::after { content: ''; display: table; clear: both; }
+
+/* ===== 爆款推荐：标题内“更多”链接（避免命中 .more 胶囊按钮样式，被表格遮挡）===== */
+.products-list .container .title .hot-more { float: right; margin: 2px 0 0 20px; color: var(--c-accent); font-size: 14.5px; line-height: 22px; }
+.products-list .container .title .hot-more:hover { color: var(--c-accent-dark); }
+
+/* ===== 分页（统一成产品目录数字分页样式，全局生效）===== */
+.site .list_pagination { text-align: center; margin: 30px 0; }
+.site .list_pagination .pagination { display: inline-block; width: auto; }
+.site .list_pagination ul.pagination {
+  display: inline-flex; align-items: center; gap: 6px;
+  list-style: none; margin: 0; padding: 0;
+}
+.site .list_pagination ul.pagination > li { margin: 0; list-style: none; }
+.site .list_pagination ul.pagination > li > a {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 36px; height: 36px; padding: 0 10px;
+  border: 1px solid var(--c-line); border-radius: var(--r-xs); background: var(--c-card);
+  color: var(--c-muted); font-size: 14.5px; text-decoration: none; cursor: pointer;
+  transition: var(--ease);
+}
+.site .list_pagination ul.pagination > li > a:hover { border-color: var(--c-accent); color: var(--c-accent); background: var(--c-card); }
+.site .list_pagination ul.pagination > li.active > a { background: var(--c-accent); border-color: var(--c-accent); color: #fff; }
+.site .list_pagination ul.pagination > li.disabled > a {
+  color: var(--c-label); border-color: var(--c-line); background: var(--c-bg); cursor: not-allowed;
+}
+/* 部分旧主题 CSS（如 journal.css）会给 li.active 直接上背景与内边距，
+   导致当前页出现「双层蓝块」。这里收敛为「样式只由 a 承担」。 */
+.site .list_pagination ul.pagination > li.active {
+  background: transparent;
+  padding: 0;
+  color: inherit;
+}
+.site .list_pagination ul.pagination > li > span.delimiter {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 36px; height: 36px; color: var(--c-label);
+}
+
+/* ===== 产品目录「类别」标题：白底 + 品牌色竖条（原为 #eee 灰底）===== */
+.site .zm-store .zm-store-l .zm-store-l-cate .title {
+  background: var(--c-card);
+  color: var(--c-ink);
+  font-weight: 700;
+  font-size: 15.5px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--c-accent);
+  border-radius: var(--r-xs);
+  margin-bottom: 14px;
+}
+
+/* ========== 4. 旧主题对齐（把仍在使用旧类名的元素收敛到统一观感） ========== */
+/* 频道页/列表页仍沿用的旧标题：统一字重与颜色 */
+.site .zm-store .one-tab a,
+.site .one-tab-cur {
+  transition: color 0.2s ease;
+}
+/* 旧表格：统一为无竖线、浅分隔 */
+.site .layui-table {
+  border-color: var(--c-line);
+}
+.site .layui-table thead tr {
+  background: var(--c-bg);
+}
+.site .layui-table thead th {
+  color: var(--c-muted);
+  font-weight: 600;
+}
+/* 旧输入框聚焦统一 */
+.site input:focus,
+.site textarea:focus {
+  border-color: var(--c-accent);
+}
+/* 旧按钮统一圆角与过渡 */
+.site .layui-btn {
+  border-radius: var(--r-xs);
+  transition: var(--ease);
+}
+
+/* ========== 5. 商品卡片网格（旧站紧凑布局，全站列表通用） ========== */
+/* 卡片本体样式在 components/ProductTile.vue（scoped）；这里只放网格容器，
+   避免 6 个列表页各写一份。桌面固定 6 列，窄屏逐级降列。 */
+.pt-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+}
+@media (max-width: 1400px) {
+  .pt-grid { grid-template-columns: repeat(5, 1fr); }
+}
+@media (max-width: 1200px) {
+  .pt-grid { grid-template-columns: repeat(4, 1fr); }
+}
+@media (max-width: 768px) {
+  .pt-grid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 10px;
+  }
+}
+
+/* ========== 6. 加入购物车/信息单/海报：飞入角标动画 ========== */
+/* 飞行体：红色小角标，和右侧栏的数量角标同款外观 */
+.fly-to-cart-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--c-hot, #e1251b);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  box-shadow: 0 4px 12px rgba(225, 37, 27, 0.35);
+}
+/* 落点光环：扩散提示落点，不缩放原来的红色角标 */
+.fly-to-cart-ring {
+  position: fixed;
+  z-index: 9998;
+  width: 56px;
+  height: 56px;
+  border: 2px solid #0b75be;
+  border-radius: 50%;
+  pointer-events: none;
+}

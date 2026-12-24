@@ -1,0 +1,8 @@
+location / {
+	if (!-e $request_filename){
+		rewrite  ^(.*)$  /index.php?s=$1  last;   break;
+	}
+}
+location ^~/h5 {
+    try_files $uri $uri/ /h5/index.html;
+}

@@ -1,0 +1,1 @@
+function f(r){const s=new URLSearchParams,n=(o,e)=>{if(e!=null)if(Array.isArray(e))e.forEach((t,c)=>n(`${o}[${c}]`,t));else if(typeof e=="object")for(const t of Object.keys(e))n(`${o}[${t}]`,e[t]);else s.append(o,e)};for(const o of Object.keys(r))n(o,r[o]);return s}export{f as t};

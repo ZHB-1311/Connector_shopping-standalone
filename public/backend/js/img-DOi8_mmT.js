@@ -1,0 +1,1 @@
+function o(t){if(!t||typeof t!="string")return t||"";try{const e=new URL(t,window.location.origin);if(e.host!==window.location.host||e.pathname.startsWith("/img_cache/"))return t;const n=decodeURIComponent(e.pathname).replace(/\.[^./\\]+$/,"");return n?`/img_cache/220${n}.webp`:t}catch{return t}}export{o as t};

@@ -1,0 +1,97 @@
+.footer-area,.copy-right-area,.middle-header-style-two{}
+.header-area,.footer-area,.copy-right-area{}
+.cart-title{overflow:hidden;text-overflow:ellipsis;word-break:break-all;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;font-size:13px;margin-bottom:5px !important}
+.cart-check{width:20px;height:20px;position:absolute;left:0;top:20px}
+.count{overflow:hidden;margin-left:-20px}
+.count .num-jian,.input-num,.num-jia{display:inline-block;width:28px;height:28px;line-height:23px;text-align:center;font-size:18px;color:#999;cursor:pointer;border:1px solid #e6e6e6}
+.count .input-num{width:58px;height:28px;color:#333;border-left:0;font-size:13px;border-right:0}
+.count li{list-style:none;float:left}
+.label-text{}
+.th-text{height:30px;color:#5a5a5a}
+.info-box{padding:30px;box-shadow:10px 10px 5px #e2e2e2;border:1px solid #e2e2e2;margin-left:60px}
+.total-amount{font-size:20px;font-weight:500;color:#e93323 !important;height:80px}
+.total-number{font-size:20px;font-weight:500}
+.settlement{width:200px;height:40px;line-height:40px;text-align:center;color:#fff;cursor:pointer;background:#e93323;border-radius:5px}
+.bar{height:40px;background:#f7f7f7}
+.bar-div{height:40px;line-height:40px;text-align:left;font-size:12px}
+.cart-detail{background:#fff;margin-top:10px;padding:30px 50px;margin-bottom: 20px;}
+.row-content{border-bottom:1px solid #e2e2e2;margin-top:20px;padding:5px 10px}
+.goods-info{height:90px;text-align:center;position:relative}
+.cart-price{height:90px;color:#e93323;font-weight:500}
+.cart-rm{height:80px;color:#FFB800;cursor:pointer}
+.cart-list-total{height:80px;color:#e93323;font-weight:500}
+.cart-rule{color:#888;font-size:12px;overflow:hidden;text-overflow:ellipsis;word-break:break-all;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.layui-laypage .layui-laypage-curr .layui-laypage-em{background-color:#e93323 !important}
+.bnt-type{background:#FFB800;width:120px;text-align:center;height:30px;line-height:30px;margin-top:10px;border-radius:5px;color:#ffffff;cursor:pointer;margin-bottom:10px}
+.bnt-type:hover{background: #937902}
+.empty-cart{text-align:center;line-height:100px;color:#999}
+.ext-type{margin:20px 0 15px 0;line-height:5px}
+.ext-type input{margin-right:5px}
+.desc-box span{float:left;margin:0 0 5px 0}
+.desc-box input{width:219px;margin-bottom:5px;border:1px solid #ccc;height:25px;text-indent:5px}
+.desc-box textarea{width:219px;height:40px;border:1px solid #ccc;margin-bottom:10px}
+.desc-box select{width:219px}
+.cart-price .input66{width:58px;height:28px;color:#333;border-left:0;font-size:13px;border-right:0;border:1px solid #eee;text-indent:2px}
+.type-menu{ background:#0094e8 }
+.type-menu a{ color: #fff !important;}
+.cart-detail .mxx2{
+    float: left;
+    width: 100%;
+    margin-top: -10px;
+    margin-left: -12px;
+    border-bottom: 1px solid #eaeaea;
+    margin-bottom: 20px;
+}
+.cart-detail .mxx2 a{
+    width: 150px;
+    float: left;
+    background: #f3f3f3;
+    text-align: center;
+    margin-right: 5px;
+    height: 30px;
+    line-height: 30px;
+    border-radius: 5px 5px 0 0;
+}
+.cart-detail .mxx2 a.act, .cart-detail .mxx2 a:hover {background:#0094e8; color: #fff }
+.delall{
+    float: right;
+    background: #e93323;
+    color: #fff;
+    padding: 5px 20px;
+    cursor: pointer;
+    border-radius: 5px;
+}
+.delall:hover{
+    background: #950000;
+}
+/* 搜索下拉框样式 */
+.cart-search-item:hover {
+    background-color: #f5f5f5;
+}
+
+.cart-search-item:last-child {
+    border-bottom: none;
+}
+
+/* 输入框提示样式 */
+#name {
+    width: 219px;
+    margin-bottom: 5px;
+    border: 1px solid #ccc;
+    height: 25px;
+    text-indent: 5px;
+}
+
+#name:focus {
+    border-color: #007bff;
+    outline: none;
+    box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+}
+
+/* 搜索结果框阴影 */
+#cart-search-results {
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+    border-radius: 0 0 4px 4px;
+    display: none; position: absolute; z-index: 1000; background: white; border: 1px solid #ccc; max-height: 300px; overflow-y: auto; width: 100%;
+}
+

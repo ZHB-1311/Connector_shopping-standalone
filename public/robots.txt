@@ -1,0 +1,11 @@
+User-agent: *
+Disallow: /backend/
+Disallow: /merchant/
+Disallow: /runtime/
+Disallow: /api/
+Disallow: /user/
+Disallow: /cart
+Disallow: /order
+
+# Sitemap
+
