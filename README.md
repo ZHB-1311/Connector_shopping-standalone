@@ -69,7 +69,7 @@ cp .example.env .env
 ```ini
 [DATABASE]
 HOSTNAME = 127.0.0.1
-DATABASE = nshop_tp8_v2
+DATABASE = connector_shopping_data
 USERNAME = root
 PASSWORD = <你的数据库密码>
 
@@ -85,8 +85,8 @@ PORT = 6379
 **方式一（推荐）：导入项目数据源**（含全部表结构、16 万商品示例数据、管理后台账号）：
 
 ```bash
-mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS nshop_tp8_v2 DEFAULT CHARSET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
-gunzip -c database/seed/nshop_seed_20261211.sql.gz | mysql -u root -p --default-character-set=utf8mb4 nshop_tp8_v2
+mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS connector_shopping_data DEFAULT CHARSET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
+gunzip -c database/seed/connector_shopping_data_20261224.sql.gz | mysql -u root -p --default-character-set=utf8mb4 connector_shopping_data
 ```
 
 > Windows 下用 git-bash 执行；如遇 max_allowed_packet 报错，给 mysql 追加 `--max-allowed-packet=512M`。
@@ -95,7 +95,7 @@ gunzip -c database/seed/nshop_seed_20261211.sql.gz | mysql -u root -p --default-
 **方式二（空库）：仅导入表结构**，数据后续自行录入：
 
 ```bash
-mysql -u root -p nshop_tp8_v2 < docs/db/schema.sql
+mysql -u root -p connector_shopping_data < docs/db/schema.sql
 ```
 
 > 若发布包附带 `db/*.sql.gz` 备份（含初始数据），解压导入即可，同样跳过建表步骤。
