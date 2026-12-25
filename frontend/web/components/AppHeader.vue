@@ -1,7 +1,7 @@
 <template>
   <!-- 顶部通栏广告 -->
   <template v-if="variant === 'index' && top && Number(top.status) === 1 && !topClosed">
-    <div class="full" :style="{ background: `url(${top.pic_url}) no-repeat` }">
+    <div class="full" :style="{ background: `url(${topSrc}) no-repeat` }">
       <div class="container rep">
         <span class="close" @click="topClosed = true"><i class="layui-icon">&#x1006;</i></span>
       </div>
@@ -212,6 +212,27 @@ const { hotlist, top, load } = useSite()
 
 const kw = ref('')
 const topClosed = ref(false)
+/* 顶部通栏图片：数据库 /storage 图片加载失败时替换为本地兜底通栏，避免顶部出现空白条 */
+const TOP_FALLBACK = '/statics/home/default/image/home/top-banner.jpg'
+const topSrc = ref('')
+watch(
+  () => String(top.value?.pic_url || '').trim(),
+  (url) => {
+    if (!url) {
+      topSrc.value = Number(top.value?.status) === 1 ? TOP_FALLBACK : ''
+      return
+    }
+    topSrc.value = url
+    if (import.meta.client) {
+      const probe = new Image()
+      probe.onerror = () => {
+        if (topSrc.value === url) topSrc.value = TOP_FALLBACK
+      }
+      probe.src = url
+    }
+  },
+  { immediate: true }
+)
 const lnxOpen = ref(false)
 const searchFocus = ref(false)
 const cartOpen = ref(false)

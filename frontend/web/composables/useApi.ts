@@ -12,7 +12,9 @@ function base(): string {
     // 服务端渲染必须用完整地址（NUXT_SERVER_API_BASE）：nitro 内部 $fetch 相对路径
     // 会被当成前端路由（日志报 No match found for location with path "/api/..."）→ SSR 数据全空
     if (import.meta.server) {
-      cachedBase = ((c as any).serverApiBase as string) || (c.public.apiBase as string) || ''
+      // 服务端必须拿到完整后端地址：NUXT_SERVER_API_BASE 被配成空串时会覆盖 nuxt.config 的默认值，
+      // 这里兜底到本地后端，避免相对路径被 Nitro 当成前端路由而 404（导致首屏所有数据库数据为空）
+      cachedBase = ((c as any).serverApiBase as string) || (c.public.apiBase as string) || 'http://127.0.0.1:8000'
     } else {
       cachedBase = (c.public.apiBase as string) || ''
     }

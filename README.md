@@ -100,7 +100,7 @@ mysql -u root -p connector_shopping_data < docs/db/schema.sql
 
 > 若发布包附带 `db/*.sql.gz` 备份（含初始数据），解压导入即可，同样跳过建表步骤。
 >
-> **管理后台账号：`admin` / `admin`**（登录入口 `/admin`，账号存于 `sp_user` 表 `group_id = 1`）。
+> **管理后台账号：`admin` / `admin`**（登录入口 `/admin` 会自动跳转到后台 SPA `/backend/`；`/admin/<controller>/<action>` 是后台接口前缀，账号存于 `sp_user` 表 `group_id = 1`）。
 
 ### 4. 启动
 

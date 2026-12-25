@@ -77,7 +77,7 @@
               :target="b.external ? '_blank' : '_self'"
               rel="noopener"
             >
-              <img :src="b.img" :alt="b.title || '轮播图'" />
+              <img :src="b.img" :alt="b.title || '轮播图'" :data-slide="bi" @error="onBannerImgError($event, bi)" />
             </a>
 
             <!-- 内置文案轮播：电路网格背景 + 主标语 -->
@@ -546,7 +546,7 @@
             :title="b.name"
             :style="{ '--brand': brandColor(b.name) }"
           >
-            <img :src="b.pic" :alt="b.name" loading="lazy" @error="onBrandImgError">
+            <img :src="b.pic" :alt="b.name" loading="lazy" width="120" height="36" @error="onBrandImgError($event, b.name)">
           </a>
         </div>
       </div>
@@ -563,7 +563,7 @@
             :title="b.name"
             :style="{ '--brand': brandColor(b.name) }"
           >
-            <img :src="b.pic" :alt="b.name" loading="lazy" @error="onBrandImgError">
+            <img :src="b.pic" :alt="b.name" loading="lazy" width="120" height="36" @error="onBrandImgError($event, b.name)">
           </a>
         </div>
       </div>
@@ -760,6 +760,21 @@ function closeCate() {
 }
 
 /* ---------- 首屏 Banner 轮播 ---------- */
+/* 本地兜底图：数据库里的 /storage 图片在本地缺失时替换，避免轮播/品牌墙出现破图 */
+const HOME_FALLBACK = '/statics/home/default/image/home'
+const bannerFallbacks = [
+  `${HOME_FALLBACK}/banner-1.jpg`,
+  `${HOME_FALLBACK}/banner-2.jpg`,
+  `${HOME_FALLBACK}/banner-3.jpg`
+]
+const productPlaceholder = `${HOME_FALLBACK}/product-placeholder.jpg`
+function onBannerImgError(e: Event, index: number) {
+  const el = e.target as HTMLImageElement
+  if (el.dataset.fallback) return
+  el.dataset.fallback = '1'
+  el.src = bannerFallbacks[index % bannerFallbacks.length]
+}
+
 const banners = [
   {
     eyebrow: 'CONNECTOR · IN STOCK · 现货直发',
@@ -1078,9 +1093,30 @@ function brandColor(name: string): string {
   for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) % 360
   return `hsl(${h} 82% 56%)`
 }
-function onBrandImgError(e: Event) {
+/* 品牌 Logo 缺失时生成同名 SVG 字标兜底（仍以图片显示，避免徽章空白） */
+const brandFallbackCache = new Map<string, string>()
+function escapeXml(s: string): string {
+  return s.replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c] as string))
+}
+function brandFallback(name: string): string {
+  const key = String(name || '').trim() || '品牌'
+  const cached = brandFallbackCache.get(key)
+  if (cached) return cached
+  const len = key.length
+  const fs = len <= 4 ? 36 : len <= 7 ? 30 : len <= 10 ? 24 : 19
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="72" viewBox="0 0 240 72"><text x="120" y="46" text-anchor="middle" font-family="'Microsoft YaHei','PingFang SC',Arial,sans-serif" font-size="${fs}" font-weight="700" fill="${brandColor(key)}">${escapeXml(key)}</text></svg>`
+  const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+  brandFallbackCache.set(key, url)
+  return url
+}
+function onBrandImgError(e: Event, name: string) {
   const el = e.target as HTMLImageElement
-  el.style.visibility = 'hidden'
+  if (el.dataset.fallback) {
+    el.style.visibility = 'hidden'
+    return
+  }
+  el.dataset.fallback = '1'
+  el.src = brandFallback(name)
 }
 
 const glow = reactive({ x: 50, y: 50 })
@@ -1174,11 +1210,28 @@ function hotBadge(l: any): string {
 }
 function onHotImgError(e: Event) {
   const img = e.target as HTMLImageElement
-  img.style.display = 'none'
+  if (img.dataset.fallback) {
+    img.style.display = 'none'
+    return
+  }
+  img.dataset.fallback = '1'
+  img.src = productPlaceholder
 }
 
 onMounted(() => {
   load()
+  /* SSR 输出的 <img> 可能在 Vue 水合前就已 404，@error 监听不到；水合后再补一次兜底 */
+  nextTick(() => {
+    document.querySelectorAll<HTMLImageElement>('.ix-carousel .ix-slide__pic img').forEach((el) => {
+      if (el.complete && el.naturalWidth === 0) onBannerImgError({ target: el } as any, Number(el.dataset.slide || 0))
+    })
+    document.querySelectorAll<HTMLImageElement>('.brand-badge img').forEach((el) => {
+      if (el.complete && el.naturalWidth === 0) onBrandImgError({ target: el } as any, el.alt || el.title || '')
+    })
+    document.querySelectorAll<HTMLImageElement>('.hot-card__media img').forEach((el) => {
+      if (el.complete && el.naturalWidth === 0) onHotImgError({ target: el } as any)
+    })
+  })
   bannerTimer = setInterval(() => {
     if (!bannerPaused.value && bannerSlides.value.length > 1) nextBanner()
   }, 4000)
@@ -3275,4 +3328,3 @@ onUnmounted(() => {
   }
 }
 </style>
-

@@ -2,6 +2,9 @@
     RewriteEngine on
     RewriteBase /
 
+    # /admin is the admin API prefix; redirect browser visits to the admin SPA entry
+    RewriteRule ^admin/?$ /backend/ [L,R=301]
+
     # 上传/日志/安装目录中的脚本文件一律禁止访问（防上传 webshell 后被直接执行）
     # 放在最前面，优先于后面的所有重写规则；NC 忽略大小写，覆盖 .PHP/.Phtml 之类
     RewriteRule ^(storage|uploads|logs|install)/.*\.(php[0-9]?|phtml|pht|phar|inc|shtml|cgi|pl|py|sh)$ - [F,L,NC]
