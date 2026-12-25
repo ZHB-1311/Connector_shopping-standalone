@@ -37,9 +37,15 @@
       </el-table-column>
       <el-table-column prop="apply_refund_reason" label="申请原因" min-width="200" show-overflow-tooltip />
       <el-table-column prop="refunded_time" label="退款时间" width="170" />
-      <el-table-column label="操作" width="120" fixed="right">
+      <el-table-column label="操作" width="240" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="viewDetail(row)">详情</el-button>
+          <template v-if="canAudit(row)">
+            <el-button link type="success" @click="approve(row)">
+              {{ Number(row.refund_type) === 2 && Number(row.step) === 2 ? '同意退货' : '同意退款' }}
+            </el-button>
+            <el-button link type="danger" @click="reject(row)">拒绝</el-button>
+          </template>
         </template>
       </el-table-column>
       <template #empty><el-empty description="暂无数据" :image-size="70" /></template>
@@ -76,6 +82,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Refresh } from '@element-plus/icons-vue'
 import request from '@/utils/request'
 
@@ -108,6 +115,62 @@ function reload() { page.value = 1; load() }
 function viewDetail(row) {
   current.value = row
   detailVisible.value = true
+}
+
+// canAudit：仅「待审批(status=1)」的退款单可审核，避免对已处理单据重复操作
+function canAudit(row) {
+  // 后端 refund_pass：1=待审批，2=通过，3=拒绝，4=已取消
+  return Number(row.status) === 1
+}
+
+// approve：同意退款；退货退款的「平台确认」环节先同意退货，其余直接同意并原路退款
+async function approve(row) {
+  // 退货退款且处于平台确认(step=2)时先走退货审核
+  const isReturnConfirm = Number(row.refund_type) === 2 && Number(row.step) === 2
+  // 二次确认，避免误点把钱退出去
+  try {
+    // 按环节给出不同的确认文案
+    await ElMessageBox.confirm(
+      `确认${isReturnConfirm ? '同意退货' : '同意退款'} ${row.order_no}，退款 ¥${row.refund_price || 0}？`,
+      '退款审核', { type: 'warning', confirmButtonText: '确认同意', cancelButtonText: '再想想' }
+    )
+  } catch (e) { return }
+  try {
+    // 同意退货只推进环节，等用户寄回后再审金额
+    if (isReturnConfirm) {
+      await request.post('/admin/refund/checkRefundGoods', { id: row.id, status: 1 })
+      ElMessage.success('已同意退货，等待用户寄回')
+    } else {
+      // 同意退款走 checkRefundMoney，由后端执行原路退款
+      await request.post('/admin/refund/checkRefundMoney', { id: row.id, status: 1 })
+      ElMessage.success('已同意退款')
+    }
+    // 审核后刷新列表
+    load()
+  } catch (e) { /* 失败提示已统一处理 */ }
+}
+
+// reject：拒绝退款申请，需填写拒绝原因
+async function reject(row) {
+  // 收集拒绝原因，后端要求非空
+  let reason = ''
+  try {
+    // 弹出输入框让运营填写原因
+    const input = await ElMessageBox.prompt('请输入拒绝原因（将展示给用户）', '拒绝退款', {
+      confirmButtonText: '确认拒绝', cancelButtonText: '取消', inputPlaceholder: '如：商品已发货且无质量问题'
+    })
+    // 读取输入并去除首尾空格
+    reason = (input.value || '').trim()
+    // 原因为空时中止
+    if (!reason) { ElMessage.warning('请填写拒绝原因'); return }
+  } catch (e) { return }
+  try {
+    // status=0 表示拒绝，refund_reason 为拒绝原因
+    await request.post('/admin/refund/checkRefundMoney', { id: row.id, status: 0, refund_reason: reason })
+    // 提示结果并刷新列表
+    ElMessage.success('已拒绝退款')
+    load()
+  } catch (e) { /* 失败提示已统一处理 */ }
 }
 
 function stepLabel(s) {

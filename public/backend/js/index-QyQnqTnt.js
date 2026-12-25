@@ -1,0 +1,1 @@
+import e from"./index-D4HRBjeE.js";import{a as o,p as r}from"./index-Vdr6vv3M.js";import"./_plugin-vue_export-helper-DlAUqK2U.js";const n={__name:"index",setup(t){return(a,p)=>(o(),r(e))}};export{n as default};

@@ -182,27 +182,7 @@ class SellerJoinApplyService
                     'create_time' => now()
                 ]);
 
-                // 写入默认的运费模板（区域价格合并为 regions JSON）
-                (new ShippingTemplates())->insertOne([
-                    'seller_id' => $res['data'],
-                    'name' => '通用模板',
-                    'type' => 1,
-                    'sort' => 0,
-                    'is_del' => 1,
-                    'regions' => json_encode([
-                        [
-                            'province_id' => 0,
-                            'city_id' => 0,
-                            'first' => 3,
-                            'first_price' => 6,
-                            'continue' => 1,
-                            'continue_price' => 2,
-                            'type' => 1,
-                            'uniqid' => uniqid()
-                        ]
-                    ], JSON_UNESCAPED_UNICODE),
-                    'create_time' => now()
-                ]);
+                // 运费模板已改为全局配送区价格表，无需为新商户单独创建模板
             }
 
             // 待打款维护状态

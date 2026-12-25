@@ -153,7 +153,8 @@
 
     <!-- 核心内容区 -->
     <div class="container dk-foot__main">
-      <div class="dk-foot__grid">
+      <!-- --foot-cols 用一级分类数量控制列数；至少留 4 列，避免首屏 footlist 未加载时列数抖动 -->
+      <div class="dk-foot__grid" :style="{ '--foot-cols': Math.max(footColumns.length, 4) }">
         <!-- 一：品牌与联系 -->
         <div class="dk-brand">
           <NuxtLink to="/" class="dk-brand__logo" aria-label="电子元器件之家">
@@ -194,7 +195,7 @@
           <h3 class="dk-links__title">{{ ft.name }}</h3>
           <ul class="dk-links__list">
             <li v-for="fts in ft.list" :key="fts.id">
-              <NuxtLink :to="`/article/${fts.id}`" :title="fts.title" target="_blank">{{ fts.title }}</NuxtLink>
+              <NuxtLink :to="`/help/${fts.id}`" :title="fts.title" target="_blank">{{ fts.title }}</NuxtLink>
             </li>
           </ul>
         </nav>
@@ -300,8 +301,11 @@ const promises = [
   }
 ]
 
-// 页脚帮助栏目：最多 4 栏（购物指南 / 支付方式 / 售后服务 / 关于我们）
-const footColumns = computed(() => (footlist.value || []).slice(0, 4))
+// 页脚帮助栏目：按后台「帮助中心」的一级分类全部展示，不再截断成 4 栏
+const footColumns = computed(() => {
+  // footlist 由 /api/webCommon/config 返回，接口异常时兜底为空数组
+  return footlist.value || []
+})
 
 const telText = computed(() => String(conf.value?.tel || '').trim())
 const telLink = computed(() => `tel:${telText.value.replace(/[^\d+]/g, '')}`)
@@ -822,7 +826,7 @@ onBeforeUnmount(() => {
 }
 .dk-foot__grid {
   display: grid;
-  grid-template-columns: 320px repeat(4, minmax(0, 1fr)) 190px;
+  grid-template-columns: 320px repeat(var(--foot-cols, 4), minmax(0, 1fr)) 190px;
   gap: 32px;
 }
 
@@ -830,13 +834,11 @@ onBeforeUnmount(() => {
 .dk-brand__logo {
   display: inline-block;
 }
-/* Logo 原图为白底位图：反相后白底变黑融进深色背景，图形呈浅灰单色 */
+/* Logo 保持图片原始颜色，不做反相/去色处理 */
 .dk-brand__logo img {
   display: block;
   width: 208px;
   height: auto;
-  filter: invert(1) grayscale(1) brightness(1.35) contrast(1.08);
-  opacity: 0.95;
 }
 .dk-brand__slogan {
   margin: 12px 0 0;
@@ -1077,7 +1079,7 @@ onBeforeUnmount(() => {
   color: var(--dk-muted);
 }
 
-/* 资质认证：原图为白底位图，反相后白底融进深色背景，图形呈浅灰线稿 */
+/* 资质认证：保持图片原始颜色，不做反相/去色处理 */
 .dk-cert {
   display: flex;
   align-items: center;
@@ -1088,21 +1090,19 @@ onBeforeUnmount(() => {
   display: block;
   height: 34px;
   width: auto;
-  filter: invert(1) grayscale(1) brightness(1.15) contrast(1.05);
-  opacity: 0.72;
-  transition: opacity 0.25s ease;
-}
-.dk-cert img:hover {
-  opacity: 1;
 }
 
 /* ---------- 响应式 ---------- */
 @media (max-width: 1400px) {
   .dk-foot__grid {
-    grid-template-columns: 300px repeat(2, minmax(0, 1fr)) 170px;
+    /* auto-fit + 最小 130px：栏目多时自动换行，不会把第 5 栏挤进二维码位置 */
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
     row-gap: 34px;
   }
   .dk-brand {
+    grid-column: 1 / -1;
+  }
+  .dk-qr {
     grid-column: 1 / -1;
   }
 }

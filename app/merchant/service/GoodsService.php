@@ -509,9 +509,9 @@ class GoodsService
         $labelList = $labelModel->getAllList([], 'id value,name', 'id asc')['data'];
 
         $shippingTemplatesModel = new ShippingTemplates();
-        $list = $shippingTemplatesModel->getAllList([
-            'is_del' => 1
-        ], 'id,name', 'id asc')['data'];
+        $list = array_map(function ($t) {
+            return ['id' => intval($t['id']), 'name' => '配送区 ' . intval($t['id'])];
+        }, $shippingTemplatesModel->getAllList([], 'id,regions', 'id asc')['data']->toArray());
 
         $baseConf = getConfByType('base');
 
@@ -625,8 +625,13 @@ class GoodsService
 
 
 
-        if ((int) ($param['freight'] ?? 0) == 1 && trim((string) ($param['postage'] ?? '')) == '') {
-            return dataReturn(-8, "请输入有效的邮费", 4);
+        // 运费配置统一校验：freight 枚举、固定运费金额、模板归属、重量/体积计量
+        $goodsGuard = \app\common\service\FreightGoodsGuardService::check(
+            $param,
+            intval($this->sellerBase['seller_id'] ?? 0)
+        );
+        if ($goodsGuard['code'] != 0) {
+            return dataReturn($goodsGuard['code'], $goodsGuard['msg'], 4);
         }
 
         // SKU 在同一商户内唯一（只在新增时校验，避免历史重复数据导致老商品无法编辑）

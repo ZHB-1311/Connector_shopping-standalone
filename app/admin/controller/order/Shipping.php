@@ -13,12 +13,11 @@ use app\admin\controller\Base;
 namespace app\admin\controller\order;
 
 use app\admin\service\ShippingService;
-use app\common\model\system\ShippingTemplates;
 
 class Shipping extends Base
 {
     /**
-     * 获取列表
+     * index：获取配送区价格列表与可选地区
      */
     public function index(ShippingService $shippingService)
     {
@@ -26,38 +25,40 @@ class Shipping extends Base
     }
 
     /**
-     * 添加
+     * info：获取单条配送区价格
      */
-    public function add(ShippingService $shippingService)
+    public function info(ShippingService $shippingService)
+    {
+        return json($shippingService->getShippingInfo(intval(input('param.id'))));
+    }
+
+    /**
+     * save：批量保存各配送区价格
+     */
+    public function save(ShippingService $shippingService)
     {
         if (request()->isPost()) {
-
-            return json($shippingService->addShipping(input('post.')));
+            return json($shippingService->savePrices(input('post.')));
         }
     }
 
     /**
-     * 编辑
+     * edit：编辑单条配送区的地区与价格
      */
     public function edit(ShippingService $shippingService)
     {
         if (request()->isPost()) {
-
-            return json($shippingService->editShipping(input('post.')));
+            return json($shippingService->updateRow(input('post.')));
         }
-
-        return json($shippingService->getShippingInfo(input('param.id')));
     }
 
     /**
-     * 删除
+     * del：删除单条配送区
      */
-    public function del(ShippingTemplates $shippingTemplatesModel)
+    public function del(ShippingService $shippingService)
     {
-        $info = $shippingTemplatesModel->updateById([
-            'is_del' => 2
-        ], input('param.id'));
-        $info['msg'] = '删除成功';
-        return json($info);
+        if (request()->isPost()) {
+            return json($shippingService->deleteRow(intval(input('post.id'))));
+        }
     }
 }

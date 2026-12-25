@@ -84,6 +84,12 @@ class CouponSubscribe
             $returnCouponInfo['name'] = $couponInfo['name'];
             $returnCouponInfo['type'] = $couponInfo['join_goods'];
 
+            // 运费券不能当商品券用：只允许由运费券服务按运费抵扣
+            if (intval($couponInfo['is_freight'] ?? 0) === 1) {
+                $returnCouponInfo['name'] = $couponInfo['name'];
+                return dataReturn(-10, 'success', $returnCouponInfo);
+            }
+
             $goodsMap = array_column($couponInfo['goods'], 'goods_id');
             $inputGoods = array_column($param['goods'], 'goods_id');
 
@@ -111,15 +117,15 @@ class CouponSubscribe
                 return dataReturn(-10, 'success', $couponInfo);
             }
 
-            // 开始计算优惠券扣减金额
+            // 开始计算优惠券扣减金额（抵扣不超过订单金额，避免实付出现负数）
             if ($couponInfo['type'] == 1) {
-                $returnCouponInfo['couponAmount'] = $couponInfo['amount']; // 抵扣金额
+                $returnCouponInfo['couponAmount'] = min($couponInfo['amount'], $totalPrice); // 抵扣金额
             } else {
                 $coupon = round($totalPrice - $totalPrice * $couponInfo['discount'], 2);
                 if ($couponInfo['max_discount_amount'] > 0 && $coupon > $couponInfo['max_discount_amount']) {
-                    $returnCouponInfo['couponAmount'] = $couponInfo['max_discount_amount']; // 超过最大限额，则为最大限额
+                    $returnCouponInfo['couponAmount'] = min($couponInfo['max_discount_amount'], $totalPrice); // 超过最大限额，则为最大限额
                 } else {
-                    $returnCouponInfo['couponAmount'] = $coupon;
+                    $returnCouponInfo['couponAmount'] = min($coupon, $totalPrice);
                 }
             }
 
@@ -179,6 +185,13 @@ class CouponSubscribe
             'user_id' => $param['user_id'],
             'status' => 1
         ])['data'];
+        // 运费券必须走独立的 FreightCouponUsed 事件，不能误当普通平台券核销
+        if (!empty($myCouponInfo)) {
+            $couponRow = (new Coupon())->where('id', $myCouponInfo['coupon_id'])->field('is_freight')->find();
+            if (!empty($couponRow) && intval($couponRow['is_freight']) === 1) {
+                return;
+            }
+        }
 
         if (!empty($myCouponInfo)) {
             $couponReceivedModel->updateById([
@@ -199,6 +212,79 @@ class CouponSubscribe
             } catch (\Exception $e) {
                 Db::rollback();
             }
+        }
+    }
+
+    /**
+     * 运费券使用日志（独立事件，避免被当成商品平台券核销/结算）
+     */
+    public function onFreightCouponUsed($param) : void
+    {
+        $couponReceivedModel = new CouponReceiveLog();
+        $myCouponInfo = $couponReceivedModel->findOne([
+            'code' => $param['coupon'] ?? '',
+            'user_id' => $param['user_id'] ?? 0,
+            'status' => 1
+        ], 'id,coupon_id')['data'];
+        if (empty($myCouponInfo)) {
+            return;
+        }
+        // 仅运费券允许走此事件
+        $couponRow = (new Coupon())->where('id', $myCouponInfo['coupon_id'])->field('is_freight')->find();
+        if (empty($couponRow) || intval($couponRow['is_freight']) !== 1) {
+            return;
+        }
+        $couponReceivedModel->updateById([
+            'order_id' => $param['order_id'] ?? 0,
+            'status' => 2,
+            'used_time' => now(),
+            'update_time' => now()
+        ], $myCouponInfo['id']);
+        try {
+            Db::startTrans();
+            $couponModel = new Coupon();
+            $couponModel->where('id', $myCouponInfo['coupon_id'])->where('is_freight', 1)->lock(true)->find();
+            $couponModel->where('id', $myCouponInfo['coupon_id'])->where('is_freight', 1)->inc('used_num', 1)->update();
+            Db::commit();
+        } catch (\Exception $e) {
+            Db::rollback();
+        }
+    }
+
+    /**
+     * 运费券取消退回（订单全额退款/取消时，未过期退回，已过期置过期）
+     */
+    public function onFreightCouponCancel($param) : void
+    {
+        $couponReceivedModel = new CouponReceiveLog();
+        // 运费券靠 is_freight=1 识别，领取记录 type 可能是 1（线上）或 2，故不按 type 过滤
+        $where = [
+            'order_id' => $param['order_id'] ?? 0,
+        ];
+        if (!empty($param['coupon'])) {
+            $where['code'] = $param['coupon'];
+        }
+        if (!empty($param['user_id'])) {
+            $where['user_id'] = $param['user_id'];
+        }
+        $usedCoupon = $couponReceivedModel->findOne($where, 'id,coupon_id,end_time')['data'];
+        if (empty($usedCoupon)) {
+            return;
+        }
+        $couponReceivedModel->updateById([
+            'order_id' => 0,
+            'status' => (now() > $usedCoupon['end_time']) ? 3 : 1,
+            'update_time' => now()
+        ], $usedCoupon['id']);
+        try {
+            Db::startTrans();
+            $couponModel = new Coupon();
+            $couponModel->where('id', $usedCoupon['coupon_id'])->where('is_freight', 1)->lock(true)->find();
+            $couponModel->where('id', $usedCoupon['coupon_id'])->where('is_freight', 1)->dec('used_num')->update();
+            Db::commit();
+        } catch (\Exception $e) {
+            Db::rollback();
+            Log::error('运费券退回出错: ' . formatError($e));
         }
     }
 
@@ -255,17 +341,24 @@ class CouponSubscribe
 
             // 全部的订单都退了,退平台券
             if ($unRefundOrderNum == 0) {
-                $info = $receivedCouponModel->field('id,coupon_id,end_time')->where('order_id', $orderInfo['original_id'])->find();
+                // 平台券与运费券可同单叠加，退还时排除运费券记录，避免误退
+                $freightIds = (new Coupon())->where('is_freight', 1)->column('id');
+                $cancelQuery = $receivedCouponModel->field('id,coupon_id,end_time')->where('order_id', $orderInfo['original_id']);
+                if (!empty($freightIds)) {
+                    $cancelQuery->where('coupon_id', 'not in', $freightIds);
+                }
+                $info = $cancelQuery->find();
+                if (!empty($info)) {
+                    $receivedCouponModel->updateById([
+                        'order_id' => 0,
+                        'status' => (now() > $info['end_time']) ? 3 : 1,
+                        'update_time' => now()
+                    ], $info['id']);
 
-                $receivedCouponModel->updateById([
-                    'order_id' => 0,
-                    'status' => (now() > $info['end_time']) ? 3 : 1,
-                    'update_time' => now()
-                ], $info['id']);
-
-                $platformModel = new Coupon();
-                $platformModel->where('id', $info['coupon_id'])->where('coupon_type', 1)->lock(true)->find();
-                $platformModel->where('id', $info['coupon_id'])->where('coupon_type', 1)->dec('used_num')->update();
+                    $platformModel = new Coupon();
+                    $platformModel->where('id', $info['coupon_id'])->where('coupon_type', 1)->lock(true)->find();
+                    $platformModel->where('id', $info['coupon_id'])->where('coupon_type', 1)->dec('used_num')->update();
+                }
             }
             Db::commit();
         } catch (\Exception $e) {
@@ -369,55 +462,48 @@ class CouponSubscribe
     {
         $param['orderAmount'] = array_sum($param['sellerAmount']);
         $couponReceiveLogModel = new CouponReceiveLog();
+        // 领取记录 type 兼容 1/2，平台券身份由 sp_coupon.coupon_type=1 保证
         $list = $couponReceiveLogModel->field('code,coupon_id,coupon_name name,start_time,end_time,status')->where([
             ['user_id', '=', $param['userId']],
-            ['seller_id', '=', 0],
-            ['type', '=', 2],
             ['status', '=', 1],
-             ['end_time', '>', now()]
-            
-        ])->order('end_time asc')->select()->toArray();
+            ['end_time', '>', now()],
+        ])->whereIn('type', [1, 2])->order('end_time asc')->select()->toArray();
 
         $couponIds = array_unique(array_column($list, 'coupon_id'));
 
         $couponModel = new Coupon();
-        $couponList = $couponModel->whereIn('id', $couponIds)->with(['sellerType'])->where('coupon_type', 1)->select()->toArray();
+        // 平台券恒为全场券(use_type=1)，且线上库无 sp_coupon_use_type 表，不能预加载 sellerType 关联，否则直接 SQL 报错
+        $couponList = $couponModel->whereIn('id', $couponIds)->where('coupon_type', 1)->select()->toArray();
+        // 只保留未作废/未过期、且固定有效期已开始未结束的平台券
+        $couponList = array_values(array_filter($couponList, function ($vo) {
+            if (in_array(intval($vo['status'] ?? 1), [2, 3], true)) {
+                return false;
+            }
+            if (intval($vo['validity_type'] ?? 1) === 1) {
+                if (!empty($vo['start_time']) && strtotime($vo['start_time']) > time()) {
+                    return false;
+                }
+                if (!empty($vo['end_time']) && strtotime($vo['end_time']) < time()) {
+                    return false;
+                }
+            }
+            return true;
+        }));
         $couponInfo = array_column($couponList, null, 'id');
 
-        // 优惠券商户类型限制
-        $couponSellerTypeLimit = [];
-        foreach ($couponList as $vo) {
-            if (!empty($vo['sellerType'])) {
-                foreach ($vo['sellerType'] as $v) {
-                    $couponSellerTypeLimit[$vo['id']][] = $v['seller_type_id'];
-                }
-            }
-        }
+        // 运费券是运费专用的平台券，不出现在商品券可选列表里
+        $couponList = array_values(array_filter($couponList, function ($vo) {
+            return intval($vo['is_freight'] ?? 0) !== 1;
+        }));
+        $couponIds = array_unique(array_column($couponList, 'id'));
+        $list = array_values(array_filter($list, function ($vo) use ($couponIds) {
+            return in_array($vo['coupon_id'], $couponIds, true);
+        }));
 
-        // 查出因商户类型限制不可使用的优惠券
-        $cannotUse = [];
-        foreach ($couponSellerTypeLimit as $key => $vo) {
+        // 平台券恒为全场券(use_type=1)，无商户类型限制，原 sellerType 过滤逻辑随 sp_coupon_use_type 表缺失一并移除
 
-            $has = false;
-            foreach ($vo as $v) {
-                if (in_array($v, $param['sellerType'])) {
-                    $has = true;
-                    break;
-                }
-            }
-
-            if (!$has) {
-                $cannotUse[$key] = 1;
-            }
-        }
-
-        // 删掉我手上不可使用的优惠券,补全优惠券信息
+        // 补全优惠券信息
         foreach ($list as $key => $vo) {
-
-            if (isset($cannotUse[$vo['coupon_id']])) {
-                unset($list[$key]);
-                continue;
-            }
 
             $info = $couponInfo[$vo['coupon_id']];
             // 判断门槛
@@ -493,34 +579,47 @@ class CouponSubscribe
 
         // 查询该优惠券的具体数据
         $couponModel = new Coupon();
-        $couponInfo = $couponModel->with(['sellerType'])->where('id', $myCouponInfo['coupon_id'])->where('coupon_type', 1)->find();
+        // 平台券恒为全场券(use_type=1)，且线上库无 sp_coupon_use_type 表，不能预加载 sellerType 关联
+        $couponInfo = $couponModel->where('id', $myCouponInfo['coupon_id'])->where('coupon_type', 1)->find();
         if (empty($couponInfo)) {
             return dataReturn(-13, 'success', $returnCouponInfo);
         }
         $couponInfo = $couponInfo->toArray();
 
-        // 该优惠券是否有商户类型限制
-        if (!empty($couponInfo['sellerType'])) {
-            $couponSellerTypeLimit = array_values(array_column($couponInfo['sellerType'], 'seller_type_id'));
-            if (!empty(array_intersect($param['sellerType'], $couponSellerTypeLimit))){
-                return dataReturn(-14, 'success', $returnCouponInfo);
+        // 券已作废/过期或不在固定有效期内，不允许参与计价
+        if (in_array(intval($couponInfo['status'] ?? 1), [2, 3], true)) {
+            return dataReturn(-17, 'success', $returnCouponInfo);
+        }
+        if (intval($couponInfo['validity_type'] ?? 1) === 1) {
+            if (!empty($couponInfo['start_time']) && strtotime($couponInfo['start_time']) > time()) {
+                return dataReturn(-17, 'success', $returnCouponInfo);
+            }
+            if (!empty($couponInfo['end_time']) && strtotime($couponInfo['end_time']) < time()) {
+                return dataReturn(-17, 'success', $returnCouponInfo);
             }
         }
+
+        // 运费券不走商品满减逻辑，由 FreightCouponService 在运费阶段抵扣
+        if (intval($couponInfo['is_freight'] ?? 0) === 1) {
+            return dataReturn(-16, 'success', $returnCouponInfo);
+        }
+
+        // 平台券恒为全场券(use_type=1)，不再按商户类型限制拦截（原逻辑既依赖缺失的 sp_coupon_use_type 表，条件方向也反了）
 
         // 是否满足使用门槛,判断金额的问题
         if ($couponInfo['is_threshold'] == 1 && ($couponInfo['threshold_amount'] > $param['orderAmount']) ) {
             return dataReturn(-15, 'success', $returnCouponInfo);
         }
 
-        // 开始计算优惠券扣减金额
+        // 开始计算优惠券扣减金额（抵扣不超过订单金额，避免实付为负导致负数订单/除零）
         if ($couponInfo['type'] == 1) {
-            $returnCouponInfo['discount'] = $couponInfo['amount']; // 抵扣金额
+            $returnCouponInfo['discount'] = min($couponInfo['amount'], $param['orderAmount']); // 抵扣金额
         } else {
             $coupon = round($param['orderAmount'] - $param['orderAmount'] * $couponInfo['discount'], 2);
             if ($couponInfo['max_discount_amount'] > 0 && $coupon > $couponInfo['max_discount_amount']) {
-                $returnCouponInfo['discount'] = $couponInfo['max_discount_amount']; // 超过最大限额，则为最大限额
+                $returnCouponInfo['discount'] = min($couponInfo['max_discount_amount'], $param['orderAmount']); // 超过最大限额，则为最大限额
             } else {
-                $returnCouponInfo['discount'] = $coupon;
+                $returnCouponInfo['discount'] = min($coupon, $param['orderAmount']);
             }
         }
 
@@ -528,7 +627,8 @@ class CouponSubscribe
         $leftAmount = ((100 - $couponInfo['share_percent']) / 100) * $returnCouponInfo['discount'];
         $sellerPlatformLeftAmount  = [];
         foreach ($param['sellerAmount'] as $key => $vo) {
-            $percent = $vo / $param['orderAmount'];
+            // 订单金额为 0 时无法按占比分摊，直接记 0，避免除零异常
+            $percent = $param['orderAmount'] > 0 ? $vo / $param['orderAmount'] : 0;
             $sellerPlatformLeftAmount[$key] = round($percent * $leftAmount, 2);
         }
         $returnCouponInfo['seller_settle'] = $sellerPlatformLeftAmount;

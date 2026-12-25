@@ -1,6 +1,6 @@
 <?php
 // +----------------------------------------------------------------------
-// | 用户日志：购物车 / 下载记录 / 浏览历史（nshop_tp8_v2）
+// | 用户日志：购物车 / 下载记录 / 浏览历史 / 网站访问（nshop_tp8_v2）
 // | 后台独立信息单用 sp_cart.type=5，与前台 type=1/2/3/4 隔离
 // +----------------------------------------------------------------------
 
@@ -14,8 +14,8 @@ use think\facade\Db;
 class UserLog extends Base
 {
     /**
-     * index：按 type 返回三类用户行为日志的统一分页入口；只查询、不写入
-     * 参数：type=cart|down|footprint，user_id/keyword/goods_id/time[0]/time[1] 可选
+     * index：按 type 返回四类用户行为日志的统一分页入口；只查询、不写入
+     * 参数：type=cart|down|footprint|site，user_id/keyword/goods_id/time[0]/time[1] 可选
      */
     public function index()
     {
@@ -23,8 +23,8 @@ class UserLog extends Base
         $param = input('param.');
         // 取日志类型，非法值兜底为购物车
         $type = (string)($param['type'] ?? 'cart');
-        // 只允许三种已知类型，避免拼出未知表
-        if (!in_array($type, ['cart', 'down', 'footprint'], true)) {
+        // 只允许四种已知类型，避免拼出未知表
+        if (!in_array($type, ['cart', 'down', 'footprint', 'site'], true)) {
             // 类型不合法就按购物车处理
             $type = 'cart';
         }
@@ -103,6 +103,21 @@ class UserLog extends Base
             $userField = 'd.uid';
             // 排序主键
             $idField = 'd.id';
+        } elseif ($type === 'site') {
+            // 网站访问主表 sp_site_visit：登录用户 user_id>0，游客 user_id=0 按 IP 记录，按天聚合 count
+            $query = Db::name('site_visit')->alias('sv')
+                // 带出用户身份；游客行 nickname/phone/username 为空
+                ->field('sv.*, u.nickname, u.phone, u.username')
+                // 联用户表取用户身份
+                ->leftJoin('user u', 'u.id = sv.user_id');
+            // 时间筛选按最近访问时间
+            $timeField = 'sv.update_time';
+            // 网站访问没有商品维度，占位避免后续引用未定义变量
+            $goodsField = 'sv.id';
+            // 用户ID字段
+            $userField = 'sv.user_id';
+            // 排序主键
+            $idField = 'sv.id';
         } else {
             // 浏览历史主表 sp_user_pv：商品详情浏览事件写这里，sp_user_footprint 无调用方故为空表
             $query = Db::name('user_pv')->alias('pv')
@@ -134,20 +149,25 @@ class UserLog extends Base
             $kw = trim((string)$param['keyword']);
             // 非空才加条件
             if ($kw !== '') {
-                // 必须用闭包包住三个 OR，否则会和外层的 user_id/goods_id 条件串成一大串 OR
-                $query->where(function ($q) use ($kw) {
+                // 必须用闭包包住多个 OR，否则会和外层的 user_id/goods_id 条件串成一大串 OR
+                $query->where(function ($q) use ($kw, $type) {
                     // TP8 里 whereOr 传数组会被渲染成 AND，这里必须用标量三参写法
                     $q->where('u.nickname', 'like', '%' . $kw . '%')
                         // 手机号也参与模糊匹配
                         ->whereOr('u.phone', 'like', '%' . $kw . '%')
                         // 用户名也参与模糊匹配
                         ->whereOr('u.username', 'like', '%' . $kw . '%');
+                    // 网站访问页额外支持按 IP 模糊匹配游客
+                    if ($type === 'site') {
+                        // IP 也参与模糊匹配
+                        $q->whereOr('sv.ip', 'like', '%' . $kw . '%');
+                    }
                 });
             }
         }
 
-        // 传了商品ID才加条件，强转整数
-        if (!empty($param['goods_id'])) {
+        // 传了商品ID才加条件，强转整数；网站访问没有商品维度，忽略该条件
+        if (!empty($param['goods_id']) && $type !== 'site') {
             // 精确匹配该商品
             $query->where($goodsField, intval($param['goods_id']));
         }

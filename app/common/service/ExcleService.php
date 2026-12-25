@@ -582,10 +582,10 @@ class ExcleService
             if ($sku === '') {
                 continue;
             }
-            // 组装成 BomService::addBom 期望的 9 字段结构；num 固定 1000 让梯度价取 1000+ 档
+            // 组装成 BomService::addBom 期望的 9 字段结构；num 固定 10 让梯度价取 10+ 档
             $array[$rowIdx] = [
                 'xuhao' => '', 'fenlei' => '', 'brand' => '', 'sku' => $sku,
-                'arr' => '', 'baozhuang' => '', 'weihao' => '', 'num' => 1000, 'beizhu' => '',
+                'arr' => '', 'baozhuang' => '', 'weihao' => '', 'num' => 10, 'beizhu' => '',
             ];
         }
         return $array;

@@ -108,6 +108,15 @@
         <Pagination :page="page" :last-page="lastPage" @change="go" />
       </footer>
     </section>
+    <!-- 微信扫码支付弹窗：在列表页直接完成支付 -->
+    <QrPayModal
+      v-model:open="qrOpen"
+      :qr-url="qrUrl"
+      :amount="qrAmount"
+      :order-id="qrOrderId"
+      @paid="onQrPaid"
+      @close="onQrClose"
+    />
   </div>
 </template>
 
@@ -214,10 +223,53 @@ async function pay(o: any) {
       window.location.href = d
       return
     }
+    // 微信扫码支付：取二维码链接弹窗展示，不再弹旧提示
+    const qr = String(d?.qr_code || d?.code_url || d?.qrCode || '')
+    // 有二维码就打开弹窗
+    if (qr) {
+      // 二维码内容
+      qrUrl.value = qr
+      // 应付金额，优先用后端返回的 pay_price
+      qrAmount.value = d?.pay_price ?? o.pay_price ?? ''
+      // 当前订单 id，供弹窗轮询支付状态
+      qrOrderId.value = o.id
+      // 打开弹窗
+      qrOpen.value = true
+      return
+    }
+    // 其它支付方式（如余额支付）给出提示
     alert('支付参数已生成，请在支付页完成支付')
   } catch (e: any) {
     alert(e?.message || '发起支付失败')
   }
+}
+
+// pay：扫码支付弹窗状态与回调（入口仍沿用上面的 pay）
+// qrOpen：弹窗开关
+const qrOpen = ref(false)
+// qrUrl：微信 Native 支付二维码链接
+const qrUrl = ref('')
+// qrAmount：弹窗展示的应付金额
+const qrAmount = ref<string | number>('')
+// qrOrderId：当前发起支付的订单 id
+const qrOrderId = ref<number | string>('')
+
+// onQrPaid：弹窗检测支付成功后刷新订单列表
+async function onQrPaid() {
+  // 关闭弹窗
+  qrOpen.value = false
+  // 提示成功
+  alert('支付成功')
+  // 重新拉列表，状态变成待发货
+  await load()
+}
+
+// onQrClose：用户关闭弹窗后刷新列表，保留待支付状态
+async function onQrClose() {
+  // 关闭弹窗
+  qrOpen.value = false
+  // 刷新列表
+  await load()
 }
 async function cancel(o: any) {
   if (!confirm('确认取消该订单？')) return

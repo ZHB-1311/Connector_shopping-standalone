@@ -15,6 +15,7 @@ use addons\seckill\model\SeckillActivity;
 use addons\seckill\model\SeckillActivityGoods;
 use addons\seckill\model\SeckillOrder;
 use addons\seckill\model\SeckillTime;
+use app\common\model\goods\Goods;
 use app\common\model\order\Order;
 use app\common\model\order\OrderOverdue;
 use app\common\model\order\OrderPayLog;
@@ -96,21 +97,67 @@ class OrderService
         if (!empty($orderData['rule'])) {
             $where[] = ['sku', '=', $orderData['rule']];
         }
-        $goodsInfo = $seckillGoodsModel->findOne($where, 'image,sku,seckill_price as price')['data']->toArray();
+        $goodsInfo = $seckillGoodsModel->findOne($where, 'image,sku,seckill_price as price,goods_id,seller_id')['data']->toArray();
 
         $totalPrice = round($goodsInfo['price'] * $orderData['num'], 2);
-        $postage = 0;
-        $realPay = $totalPrice + $postage;
         if ($type == 1) {
             $userInfo = getUserInfo();
         } else {
             $userInfo = getUserInfoInPlugin();
         }
 
+        // 秒杀商品同样走统一运费口径：用原商品（sp_goods）的运费配置计算，虚拟/卡密不计算
+        $postage = 0;
+        $freightSnapshot = [];
+        $freightFreeReason = null;
+        $freightError = null;
+        $goods = (new Goods())->where('id', intval($goodsInfo['goods_id'] ?? 0))->find();
+        if ($goods) {
+            $goodsArr = $goods->toArray();
+            $goodsType = intval($goodsArr['type'] ?? 1) === 1 ? 1 : 0;
+            $isVipFree = false;
+            if ($goodsType === 1) {
+                $vipRes = event('VipConfig', ['user_id' => intval($userInfo['id'] ?? 0)]);
+                $vipData = $vipRes[0]['data'] ?? [];
+                $isVipFree = (intval($vipData['hasVip'] ?? 0) === 1 && intval($vipData['freePostage'] ?? 0) === 1);
+            }
+            $freightRes = (new \app\common\service\FreightService())->calcAll([
+                intval($goodsArr['seller_id'] ?? 0) => [
+                    'goods_type' => $goodsType,
+                    'items' => [[
+                        'freight' => intval($goodsArr['freight'] ?? 2),
+                        'postage' => $goodsArr['postage'] ?? 0,
+                        'shipping_tpl_id' => intval($goodsArr['shipping_tpl_id'] ?? 0),
+                        'num' => intval($orderData['num']),
+                        'weight' => (float)($goodsArr['weight'] ?? 0) * intval($orderData['num']),
+                        'volume' => (float)($goodsArr['volume'] ?? 0) * intval($orderData['num']),
+                    ]],
+                    'goods_base_amount' => $totalPrice,
+                    'vip_free' => $isVipFree,
+                ],
+            ], intval($param['address_id'] ?? 0));
+            if ($freightRes['code'] != 0) {
+                $freightError = $freightRes['msg'] ?? '运费计算失败';
+            } else {
+                foreach ($freightRes['data'] as $fr) {
+                    $postage = $fr['postage_fee'];
+                    $freightSnapshot = $fr['freight_snapshot'];
+                    $freightFreeReason = $fr['free_reason'];
+                }
+            }
+        } else {
+            $freightError = '秒杀商品不存在';
+        }
+        if ($freightError !== null) {
+            return dataReturn(-14, $freightError);
+        }
+
+        $realPay = round($totalPrice + $postage, 2);
+
         $userBalance = (new User())->findOne(['id' => $userInfo['id']], 'balance')['data']->balance;
         $price = $goodsInfo['price'];
 
-        return dataReturn(0, 'success', compact('totalPrice', 'postage', 'realPay', 'userBalance', 'price'));
+        return dataReturn(0, 'success', compact('totalPrice', 'postage', 'realPay', 'userBalance', 'price', 'freightSnapshot', 'freightFreeReason'));
     }
 
     /**
@@ -387,7 +434,7 @@ class OrderService
             $orderNo = makeOrderNo('D');
             $payType = config('pay.pay_type');
 
-            // 试算
+            // 试算（含运费，口径与普通订单一致）
             $calcParam = $this->trail($param, $type)['data'];
 
             // 1、创建订单
@@ -399,11 +446,12 @@ class OrderService
                 'pay_order_no' => $payOrderNo,
                 'user_id' => $userInfo['id'],
                 'total_num' => $orderData['num'],
-                'postage' => 0,
-                'order_price' => $calcParam['realPay'], // 秒杀下和realPay价格一样
+                'postage' => $calcParam['postage'] ?? 0,
+                'order_price' => $calcParam['totalPrice'], // 商品金额（不含运费）
                 'pay_way' => $payType[$param['pay_way']],
-                'pay_price' => $calcParam['realPay'],
-                'pay_postage' => 0, // TODO 秒杀商品不处理邮费
+                'pay_price' => $calcParam['realPay'], // 应付 = 商品金额 + 运费
+                'pay_postage' => $calcParam['postage'] ?? 0,
+                'freight_snapshot' => json_encode($calcParam['freightSnapshot'] ?? [], JSON_UNESCAPED_UNICODE),
                 'vip_discount' => 0,
                 'coupon_amount' => 0,
                 'pay_status' => 1,

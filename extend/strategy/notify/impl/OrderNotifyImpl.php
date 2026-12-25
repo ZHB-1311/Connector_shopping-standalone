@@ -17,6 +17,7 @@ use app\common\model\order\OrderOverdue;
 use app\common\model\order\OrderPayLog;
 use app\common\model\order\OrderStatusChange;
 use app\common\model\user\UserSellerRelation;
+use app\common\service\FreightNotifyService;
 use app\common\service\OrderService;
 use strategy\notify\NotifyInterface;
 use strategy\stock\StockProvider;
@@ -51,17 +52,44 @@ class OrderNotifyImpl implements NotifyInterface
                 'pay_status' => 1, // 待支付
             ])->find();
 
+            // 幂等：同一支付单号已处理过，重复回调直接返回成功，不重复扣库存。
+            // 注意：只认「已支付（2）」为重复；支付异常（5）仍走下面重新核对金额的分支。
+            if (empty($originalOrderInfo)) {
+                $paidOriginal = $orderOriginalModel->where([
+                    'pay_order_no' => $data->out_trade_no,
+                    'pay_status' => 2,
+                ])->find();
+                if (!empty($paidOriginal)) {
+                    Db::commit();
+                    return dataReturn(0);
+                }
+            }
+
+            // 运费口径：回调金额与订单/原始单 pay_price（商品应付 + 实付运费）按分比较
+
             $where[] = ['is_del', '=', 1];
             $where[] = ['status', '=', 2];
             if (empty($originalOrderInfo)) {
 
                 $where[] = ['pay_order_no', '=', $data->out_trade_no];
                 $orderInfo = $orderModel->where($where)->find();
+                // 支付异常（5）的单已离开 status=2，用宽松条件再找一次，避免异常单永远无法补偿
                 if (empty($orderInfo)) {
+                    $orderInfo = $orderModel->where([
+                        'is_del' => 1,
+                        'pay_order_no' => $data->out_trade_no,
+                    ])->find();
+                }
+                if (empty($orderInfo)) {
+                    // 补差单（超重/偏远/多次发货）走独立支付单号，不修改原订单金额
+                    if (\app\common\service\FreightNotifier::tryFinishAdjust((string)$data->out_trade_no, (string)$thirdCode)) {
+                        Db::commit();
+                        return dataReturn(0);
+                    }
                     throw new \Exception('订单信息错误');
                 }
 
-                if (!$tradeRes || $payAmount != $orderInfo['pay_price']) {
+                if (!$tradeRes || !FreightNotifyService::amountMatches($payAmount, $orderInfo['pay_price'])) {
                     $orderModel->where('id', $orderInfo['id'])->update([
                         'pay_status' => 5,
                         'third_code' => $thirdCode,
@@ -78,7 +106,7 @@ class OrderNotifyImpl implements NotifyInterface
                 $orderList = [$orderInfo->toArray()];
             } else {
 
-                if (!$tradeRes || $payAmount != $originalOrderInfo['pay_price']) {
+                if (!$tradeRes || !FreightNotifyService::amountMatches($payAmount, $originalOrderInfo['pay_price'])) {
                     $orderOriginalModel->where('id', $originalOrderInfo['id'])->update([
                         'pay_status' => 5,
                         'update_time' => now()

@@ -7,6 +7,10 @@
 // 命名约定：键名与后端 sp_admin_node.component 完全一致（已查库核对，无前导斜杠）；
 // 文件路径用 views/<component-dir>/index.vue（system/* 等多叶子场景视情况细分）。
 export const customScreens = {
+  // ============ 运费管理（独立模块，2026-12-22） ============
+  // 运费管理页：Tab 聚合运费模板 / 运费券 / 运费补差
+  'freight/index': () => import('@/views/freight/index.vue'),
+
   // ============ 设置（13） ============
   'express/index': () => import('@/views/express/index.vue'),
   'shipping/index': () => import('@/views/shipping/index.vue'),
@@ -31,6 +35,7 @@ export const customScreens = {
   'menu/index': () => import('@/views/menu/index.vue'),
   'articleCate/index': () => import('@/views/articleCate/index.vue'),
   'article/index': () => import('@/views/article/index.vue'),
+  'help/index': () => import('@/views/help/index.vue'),
   'newsArticle/index': () => import('@/views/newsArticle/index.vue'),
   'announcement/index': () => import('@/views/announcement/index.vue'),
   'map/index': () => import('@/views/sitemap/index.vue'),

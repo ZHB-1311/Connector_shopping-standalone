@@ -133,7 +133,8 @@ class OrderService
         foreach ($rows as $item) {
             $item->refund_status = 0;
             if (isset($finalList[$item->id])) {
-                $item->refund_id = $item->id;
+                // 退款单 id 要取退款记录的 id，不能误填成订单 id，否则审核接口查不到退款单
+                $item->refund_id = $finalList[$item->id]['id'];
                 $item->refund_status = $finalList[$item->id]['status'];
                 $item->refund_type = $finalList[$item->id]['refund_type'];
             }

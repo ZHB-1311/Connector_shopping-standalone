@@ -195,8 +195,13 @@ export function imageList(v: any): string[] {
   return []
 }
 
-// 金额格式化
+// 金额格式化：四舍五入（向上舍）到 2 位，与后端 PHP round(x,2) 同口径
 export function money(v: any): string {
+  // 先转数字并按 6 位规整，避免二进制浮点尾数干扰
   const n = Number(v || 0)
-  return n.toFixed(2)
+  // 用指数移位把小数抬到整数位再 Math.round，实现 half-up：
+  // toFixed(2) 会把 0.075 二进制截断成 0.07，而详情页梯度表要向上舍显示 0.08
+  const r = Math.round(Number(n.toFixed(6) + 'e2')) / 100
+  // 固定两位小数输出
+  return r.toFixed(2)
 }

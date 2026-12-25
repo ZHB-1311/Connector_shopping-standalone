@@ -19,6 +19,7 @@ use app\common\model\user\User;
 use app\common\model\user\UserExperienceLog;
 use app\common\model\user\UserLevel;
 use app\common\traits\OrderTrait;
+use app\common\traits\OrderItemsHelper;
 use strategy\pay\PayProvider;
 use think\db\exception\DataNotFoundException;
 use think\db\exception\DbException;
@@ -30,6 +31,7 @@ use think\facade\Log;
 class RefundService
 {
     use OrderTrait;
+    use OrderItemsHelper;
 
     /**
      * 退款列表
@@ -247,6 +249,155 @@ class RefundService
     }
 
     /**
+     * 后台取消已支付订单并原路退款（待发货 / 待收货 / 部分发货）
+     * 复用同意退款流程：生成整单退款单 → 调起原路退款 → 退还库存/销量/优惠券 → 订单置为已关闭
+     * @param int $orderId
+     * @param string $reason
+     * @return array
+     */
+    public function cancelPaidOrder(int $orderId, string $reason = ''): array
+    {
+        // 参数校验
+        if ($orderId <= 0) {
+            return dataReturn(-1, '请选择要取消的订单');
+        }
+
+        $orderModel = new Order();
+        // 查询订单（带出 details 等访问器）
+        $orderInfo = $orderModel->findOne([
+            ['id', '=', $orderId]
+        ])['data'] ?? [];
+        // findOne 返回的是 Order 模型对象，后续运费退款服务强类型要求 array，统一转成数组
+        if (!empty($orderInfo) && is_object($orderInfo)) {
+            $orderInfo = $orderInfo->toArray();
+        }
+        // 订单不存在直接返回
+        if (empty($orderInfo)) {
+            return dataReturn(-1, '订单不存在');
+        }
+        // 已删除订单不允许再操作
+        if (intval($orderInfo['is_del']) === 2) {
+            return dataReturn(-1, '订单已删除，无法取消');
+        }
+        // 只有已支付（pay_status=2）的订单才能原路退款；已退款/部分退款/待支付都不行
+        if (intval($orderInfo['pay_status']) !== 2) {
+            return dataReturn(-1, '仅已支付订单支持取消退款');
+        }
+        // 只允许在待发货(3) / 待收货(4) / 部分发货(5) 期间取消；交易完成(6)、已关闭(8)等状态不可取消
+        if (!in_array(intval($orderInfo['status']), [3, 4, 5], true)) {
+            $statusText = config('order.order_status')[$orderInfo['status']] ?? $orderInfo['status'];
+            return dataReturn(-1, '当前状态（' . $statusText . '）不支持取消退款');
+        }
+        // 有进行中的退款申请时先走退款管理处理，避免重复退款
+        $pendingRefund = (new OrderRefund())->where('order_id', $orderId)->where('status', 1)->find();
+        if (!empty($pendingRefund)) {
+            return dataReturn(-1, '该订单有进行中的退款申请，请先在退款管理中处理');
+        }
+        // 用户在退款申请中（refund_status=2）也不允许直接取消
+        if (intval($orderInfo['refund_status']) === 2) {
+            return dataReturn(-1, '该订单正在退款审批中，无法重复取消');
+        }
+
+        // 取订单商品明细，用于构造整单退款的 apply_refund_data
+        $orderItems = $this->getOrderItems($orderId);
+        // 没有明细属于脏数据，拒绝退款避免金额对不上
+        if (empty($orderItems)) {
+            return dataReturn(-1, '订单商品明细为空，无法退款');
+        }
+        // 构造 order_num_data：每行明细全部数量都要退还
+        $orderNumData = [];
+        // 退回数量小计（兜底用）
+        $refundNum = 0;
+        foreach ($orderItems as $vo) {
+            // 明细数量
+            $num = intval($vo['cart_num'] ?? 0);
+            // 非正数跳过
+            if ($num <= 0) {
+                continue;
+            }
+            // 记录明细 id 与数量，giveBackSaleAndStore 依赖这个结构回滚库存
+            $orderNumData[] = [
+                'order_detail_id' => intval($vo['id']),
+                'num' => $num
+            ];
+            // 累加数量
+            $refundNum += $num;
+        }
+        // 明细里都没有数量时兜底用订单总数量
+        if (!empty($orderNumData)) {
+            $refundNum = intval($orderInfo['total_num']) > 0 ? intval($orderInfo['total_num']) : $refundNum;
+        }
+
+        // 取用户昵称填退款单
+        $userName = (new User())->where('id', $orderInfo['user_id'])->value('nickname') ?: '';
+        // 取消原因默认文案
+        $cancelReason = trim($reason) !== '' ? trim($reason) : '后台取消订单退款';
+        // 整单退款金额（含运费，口径与退款管理一致）
+        $refundPrice = \app\common\service\FreightRefundService::wholeOrderRefund($orderInfo);
+
+        // 生成整单退款记录（refund_way=1 整单退），后续交给 agreeRefund 原路退款
+        $refundModel = new OrderRefund();
+        $insertRes = $refundModel->insertOne([
+            'order_id' => $orderId,
+            'seller_id' => $orderInfo['seller_id'] ?? 0,
+            'order_no' => $orderInfo['order_no'],
+            'refund_order_no' => makeOrderNo('T'),
+            'user_id' => $orderInfo['user_id'],
+            'user_name' => $userName,
+            'step' => 2,
+            'refund_type' => 1,
+            'refund_way' => 1,
+            'refund_price' => $refundPrice,
+            'refund_num' => $refundNum,
+            'apply_refund_reason' => $cancelReason,
+            'refund_img' => '',
+            'apply_refund_data' => json_encode(['order_num_data' => $orderNumData]),
+            'remark' => $cancelReason,
+            'status' => 1,
+            'create_time' => now()
+        ]);
+        // 建单失败直接返回
+        if (($insertRes['code'] ?? -1) != 0) {
+            return dataReturn(-1, $insertRes['msg'] ?? '创建退款单失败');
+        }
+
+        // 读取刚生成的退款单，交同意退款流程执行实际退款
+        $refundInfo = $refundModel->findOne([
+            ['id', '=', $insertRes['data']]
+        ])['data'] ?? [];
+        // 读不到说明数据异常
+        if (empty($refundInfo)) {
+            return dataReturn(-1, '退款单创建异常');
+        }
+
+        // 标记订单进入退款审批中，避免并发重复点击
+        $orderModel->updateById([
+            'refund_status' => 2,
+            'update_time' => now()
+        ], $orderId);
+
+        // 走同意退款：整单原路退款、退回库存/优惠券、订单状态置为已关闭(8)、pay_status=3
+        $agreeRes = $this->agreeRefund([
+            'id' => $refundInfo['id'],
+            'status' => 1
+        ], $refundInfo, $refundModel);
+        // 渠道退款失败时把订单 refund_status 还原，并把本次退款单置为已取消，避免卡在待审批无法再次取消
+        if (($agreeRes['code'] ?? -1) != 0) {
+            $orderModel->updateById([
+                'refund_status' => 1,
+                'update_time' => now()
+            ], $orderId);
+            $refundModel->updateById([
+                'status' => 4,
+                'remark' => ($refundInfo['remark'] ?? '') . '（退款失败，自动取消）',
+                'update_time' => now()
+            ], $refundInfo['id']);
+        }
+
+        return $agreeRes;
+    }
+
+    /**
      * 同意退款
      * @param $param
      * @param $refundInfo
@@ -260,6 +411,19 @@ class RefundService
         $orderInfo = $orderModel->findOne([
             ['id', '=', $refundInfo['order_id']]
         ])['data'];
+        // findOne 返回的是 Order 模型对象，后续运费退款服务强类型要求 array，统一转成数组
+        if (!empty($orderInfo) && is_object($orderInfo)) {
+            $orderInfo = $orderInfo->toArray();
+        }
+
+        // 口径兜底：整单退必须退实付全额（含 pay_postage）；部分退只退商品金额、运费不退
+        if ($refundInfo['refund_way'] == 1) {
+            $param['refund_price'] = \app\common\service\FreightRefundService::wholeOrderRefund($orderInfo);
+            $param['refund_freight'] = \app\common\service\FreightRefundService::refundedPostage($orderInfo, 1);
+        } else {
+            $param['refund_price'] = $refundInfo['refund_price'];
+            $param['refund_freight'] = 0;
+        }
 
         $orderClose = false;
         if ($refundInfo['refund_way'] == 1) { // 整单退
@@ -337,7 +501,7 @@ class RefundService
                     } else {
                         // 如果是最后一个
                         if (($key + 1) == $detailCount) {
-                            $refundedPrice = $vo['price'] * $vo['cart_num'] - $vo['coupon_amount'] - $vo['vip_discount'] + $orderInfo['pay_postage'];
+                            $refundedPrice = $vo['price'] * $vo['cart_num'] - $vo['coupon_amount'] - $vo['vip_discount'] + ($orderInfo['pay_postage'] ?? 0);
                         } else {
                             $refundedPrice = $vo['price'] * $vo['cart_num'] - $vo['coupon_amount'] - $vo['vip_discount'];
                         }
@@ -394,8 +558,15 @@ class RefundService
                 }
             }
 
+            // 记录本次退款金额（退款模型已有 refund_price，便于对账）
             $refundModel->updateById([
-                'third_return_msg' => json_encode($res['data']),
+                'refund_price' => $param['refund_price'],
+                'update_time' => now(),
+            ], $refundInfo['id']);
+
+            // 记录渠道返回（退款可能为 0 元时不经过上面的支付调用，$res 可能未定义）
+            $refundModel->updateById([
+                'third_return_msg' => json_encode($res['data'] ?? ''),
                 'update_time' => now()
             ], $refundInfo['id']);
 
@@ -440,6 +611,17 @@ class RefundService
         // 如果存在消耗的优惠券，则退回优惠券 TODO V1.1.3改造事件机制
         if ($couponInstalled) {
             event('CouponCancel', ['order_id' => $orderInfo['id']]);
+        }
+
+        // 整单退款时退回运费券（记录订单在 original 维度，这里传订单 id）
+        if (!empty($orderInfo['freight_snapshot'])) {
+            $snapshot = is_array($orderInfo['freight_snapshot']) ? $orderInfo['freight_snapshot'] : json_decode($orderInfo['freight_snapshot'], true);
+            if (!empty($snapshot['coupon']['code'])) {
+                event('FreightCouponCancel', [
+                    'order_id' => $orderInfo['original_id'] ?? $orderInfo['id'],
+                    'coupon' => $snapshot['coupon']['code']
+                ]);
+            }
         }
     }
 

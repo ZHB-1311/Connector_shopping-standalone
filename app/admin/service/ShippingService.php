@@ -10,321 +10,216 @@
 // +----------------------------------------------------------------------
 namespace app\admin\service;
 
-use app\admin\validate\ShippingTemplatesValidate;
-use app\common\model\system\ShippingTemplates;
-use think\db\exception\DataNotFoundException;
-use think\db\exception\DbException;
-use think\db\exception\ModelNotFoundException;
-use think\exception\ValidateException;
 use app\common\model\system\SetCity;
+use app\common\model\system\ShippingTemplates;
 use think\facade\Db;
 
 class ShippingService
 {
     /**
-     * 获取运费模板
-     * @param array $param
-     * @return array
-     * @throws DbException
+     * getList：返回配送区价格列表（城市名用逗号连接）+ 可选地区列表
      */
-    public function getList(array $param): array
+    public function getList(array $param = []): array
     {
-        $limit = $param['limit'];
-        $name = $param['name'];
-
-        $where[] = ['is_del', '=', 1];
-        if (!empty($name)) {
-            $where[] = ['name', 'like', '%' . $name . '%'];
-        }
-
-        $shippingTemplatesModel = new ShippingTemplates();
-        $list = $shippingTemplatesModel->where($where)->order('sort desc')->paginate($limit);
-
-        return dataReturn(0, 'success', $list);
-    }
-
-    /**
-     * 添加运费模板
-     * @param array $param
-     * @return array
-     */
-    public function addShipping(array $param): array
-    {
-        // 检验完整性
-        try {
-            validate(ShippingTemplatesValidate::class)->check($param);
-        } catch (ValidateException $e) {
-            return dataReturn(-1, $e->getError());
-        }
-
-        $shippingTemplatesModel = new ShippingTemplates();
-        $has = $shippingTemplatesModel->checkUnique([
-            ['name', '=', $param['name']],
-            ['is_del', '=', 1]
-        ])['data'];
-
-        if (!empty($has)) {
-            return dataReturn(-2, '运费模板名已经存在');
-        }
-
-        // 检测数据
-        $ckRes = $this->checkParam($param);
-        if ($ckRes['code'] != 0) {
-            return $ckRes;
-        }
-
-        // 入库
-        return $this->operateData($param, 1);
-    }
-
-    /**
-     * 编辑运费模板
-     * @param array $param
-     * @return array
-     */
-    public function editShipping(array $param): array
-    {
-        // 检验完整性
-        try {
-            validate(ShippingTemplatesValidate::class)->check($param);
-        } catch (ValidateException $e) {
-            return dataReturn(-1, $e->getError());
-        }
-
-        $shippingTemplatesModel = new ShippingTemplates();
-
-        $where[] = ['id', '<>', $param['id']];
-        $where[] = ['name', '=', $param['name']];
-        $where[] = ['is_del', '=', 1];
-        $has = $shippingTemplatesModel->checkUnique($where)['data'];
-
-        if (!empty($has)) {
-            return dataReturn(-2, '运费模板名已经存在');
-        }
-
-        // 检测数据
-        $ckRes = $this->checkParam($param);
-        if ($ckRes['code'] != 0) {
-            return $ckRes;
-        }
-
-        // 入库
-        return $this->operateData($param, 2);
-    }
-
-    /**
-     * 模板信息
-     * @param int $id
-     * @return array
-     * @throws DbException
-     * @throws DataNotFoundException
-     * @throws ModelNotFoundException
-     */
-    public function getShippingInfo(int $id): array
-    {
-        $shippingTemplatesModel = new ShippingTemplates();
-        $info = $shippingTemplatesModel->findOne(['id' => $id])['data'];
-
-        // 区域价格在模板行的 regions JSON 列
-        $regions = json_decode($info['regions'] ?? '[]', true) ?: [];
-
-        // 城市表用于名称回显
-        $cityMap = [];
-        foreach ((new SetCity())->select() as $c) {
-            $cityMap[$c['id']] = $c;
-        }
-        $wrapName = function ($id) use ($cityMap) {
-            return ['name' => $cityMap[$id]['name'] ?? ''];
-        };
-
-        $country = [];
-        $extend = [];
-        foreach ($regions as $vo) {
-            if ($vo['province_id'] == 0 && $vo['city_id'] == 0) {
-                $country = $vo;
-                continue;
+        $rows = (new ShippingTemplates())->order('id asc')->select()->toArray();
+        $cityMap = $this->cityMap();
+        $list = [];
+        $used = [];
+        foreach ($rows as $row) {
+            $regions = (string)($row['regions'] ?? '');
+            foreach ($this->parseIds($regions) as $id) {
+                $used[$id] = intval($row['id']);
             }
-            $vo['province'] = $wrapName($vo['province_id']);
-            $vo['city'] = $wrapName($vo['city_id']);
-            $extend[] = $vo;
+            $list[] = [
+                'id' => intval($row['id']),
+                'regions' => $regions,
+                'price' => round((float)($row['price'] ?? 0), 2),
+                'area_name' => $this->formatAreaName($regions, $cityMap),
+            ];
         }
-
-        // 整理模板数据
-        $extendMap = [];
-        foreach ($extend as $vo) {
-            $extendMap[$vo['uniqid']][] = $vo;
-        }
-
         return dataReturn(0, 'success', [
-            'info' => $info,
-            'extend' => $this->formatShowParam($extendMap),
-            'country' => $country
+            'list' => $list,
+            'total' => count($list),
+            'areas' => $this->areaOptions($cityMap),
+            'used' => $used,
         ]);
     }
 
     /**
-     * 检测数据的合理性
-     * @param array $param
-     * @return array
+     * getShippingInfo：返回单条配送区价格及其城市名称
      */
-    private function checkParam(array $param): array
+    public function getShippingInfo(int $id): array
     {
-        if ($param['type'] == 1) {
-            $text = '首重';
-            $text2 = '续件重';
-        } else if ($param['type'] == 2) {
-            $text = '首件';
-            $text2 = '续件个数';
-        } else {
-            $text = '首体积';
-            $text2 = '续件体积';
+        $row = (new ShippingTemplates())->where('id', $id)->find();
+        if (empty($row)) {
+            return dataReturn(-1, '配送区不存在');
         }
-
-        // 校验无效值
-        if (count($param['first']) != count(array_filter($param['first']))) {
-            return dataReturn(-1, $text . "数量必须大于0");
-        }
-
-        if (count($param['continue']) != count(array_filter($param['first']))) {
-            return dataReturn(-2, $text2 . "数量必须大于0");
-        }
-
-        return dataReturn(0, '参数无误');
+        $data = $row->toArray();
+        $data['area_name'] = $this->formatAreaName((string)($data['regions'] ?? ''), $this->cityMap());
+        $data['price'] = round((float)($data['price'] ?? 0), 2);
+        return dataReturn(0, 'success', $data);
     }
 
     /**
-     * 新增或者操作数据
-     * @param array $param
-     * @param int $flag
-     * @return array
+     * savePrices：批量保存各配送区价格；rows 为 [['id'=>1,'price'=>0], ...]
      */
-    private function operateData(array $param, int $flag): array
+    public function savePrices(array $param): array
     {
-        $shippingTemplatesModel = new ShippingTemplates();
+        $rows = $param['rows'] ?? [];
+        if (is_string($rows)) {
+            $rows = json_decode($rows, true);
+        }
+        if (!is_array($rows) || empty($rows)) {
+            return dataReturn(-1, '没有需要保存的价格');
+        }
 
+        $updates = [];
+        foreach ($rows as $r) {
+            if (!is_array($r) || !isset($r['id']) || !isset($r['price']) || !is_numeric($r['price'])) {
+                return dataReturn(-1, '价格参数不合法');
+            }
+            $price = round((float)$r['price'], 2);
+            if ($price < 0) {
+                return dataReturn(-1, '价格不能为负数');
+            }
+            $updates[intval($r['id'])] = $price;
+        }
+
+        $model = new ShippingTemplates();
         Db::startTrans();
         try {
-
-            // 区域价格合并为 regions JSON 列
-            $regions = [];
-            foreach ($param['area_id'] as $key => $vo) {
-
-                $dataMap = explode('|', $vo);
-                $groupId = uniqid();
-                foreach ($dataMap as $v) {
-                    $regionData = explode('-', $v);
-                    $regions[] = [
-                        'province_id' => $regionData[1],
-                        'city_id' => $regionData[2],
-                        'first' => $param['first'][$key],
-                        'first_price' => $param['first_price'][$key],
-                        'continue' => $param['continue'][$key],
-                        'continue_price' => $param['continue_price'][$key],
-                        'type' => $param['type'],
-                        'uniqid' => $groupId
-                    ];
-                }
+            foreach ($updates as $id => $price) {
+                $model->where('id', $id)->update(['price' => $price]);
             }
-
-            if ($flag == 2) {
-                $res = $shippingTemplatesModel->updateById([
-                    'name' => $param['name'],
-                    'sort' => $param['sort'],
-                    'type' => $param['type'],
-                    'regions' => json_encode($regions, JSON_UNESCAPED_UNICODE),
-                    'update_time' => now()
-                ], $param['id']);
-            } else {
-                $res = $shippingTemplatesModel->insertOne([
-                    'name' => $param['name'],
-                    'sort' => $param['sort'],
-                    'type' => $param['type'],
-                    'regions' => json_encode($regions, JSON_UNESCAPED_UNICODE),
-                    'create_time' => now()
-                ]);
-            }
-
-            if ($res['code'] != 0) {
-                Db::rollback();
-                return dataReturn(-2, $res['msg']);
-            }
-
             Db::commit();
         } catch (\Exception $e) {
             Db::rollback();
             return dataReturn(-1, $e->getMessage());
         }
-
-        if ($flag == 1) {
-            $txt = '新增成功';
-        } else {
-            $txt = '编辑成功';
-        }
-
-        return dataReturn(0, $txt);
+        return dataReturn(0, '保存成功');
     }
 
     /**
-     * 格式化显示数据
-     * @param array $extendMap
-     * @return array
+     * updateRow：编辑单条配送区的地区与价格；已存在于其它配送区的地区不允许重复配置
      */
-    public function formatShowParam(array $extendMap): array
+    public function updateRow(array $param): array
     {
-        $finalExtend = [];
-        foreach ($extendMap as $vo) {
-
-            $areaStr = '';
-            $areaId = '';
-            $provinceGroup = [];
-            $cityGroup = [];
-            $first = 0;
-            $firstPrice = 0;
-            $continue = 0;
-            $continuePrice = 0;
-            foreach ($vo as $v) {
-                if ($v['province_id'] > 0 && $v['city_id'] == 0) {
-                    $provinceGroup[] = $v;
-                    $areaId .= '2-' . $v['province_id'] . '-0|';
-                } else if ($v['province_id'] > 0 && $v['city_id'] > 0) {
-                    $cityGroup[] = $v;
-                    $areaId .= '3-' . $v['province_id'] . '-' . $v['city_id'] . '|';
-                }
-
-                $first = $v['first'];
-                $firstPrice = $v['first_price'];
-                $continue = $v['continue'];
-                $continuePrice = $v['continue_price'];
-            }
-
-            foreach ($provinceGroup as $v) {
-                $areaStr .= $v['province']['name'] . '(全省)、';
-            }
-
-            if (isset($cityGroup[0])) {
-                $areaStr .= $cityGroup[0]['province']['name'] . '(';
-            }
-
-            foreach ($cityGroup as $v) {
-                $areaStr .= $v['city']['name'] . '、';
-            }
-
-            $areaStr = rtrim($areaStr, '、');
-            if (isset($cityGroup[0])) {
-                $areaStr .= ')';
-            }
-            $areaId = rtrim($areaId, '|');
-
-            $finalExtend[] = [
-                'area_name' => $areaStr,
-                'area_id' => $areaId,
-                'first' => $first,
-                'first_price' => $firstPrice,
-                'continue' => $continue,
-                'continue_price' => $continuePrice
-            ];
+        $id = intval($param['id'] ?? 0);
+        $model = new ShippingTemplates();
+        $row = $model->where('id', $id)->find();
+        if (empty($row)) {
+            return dataReturn(-1, '配送区不存在');
         }
 
-        return $finalExtend;
+        $regions = $param['regions'] ?? '';
+        if (is_array($regions)) {
+            $ids = $this->parseIds(implode(',', $regions));
+        } else {
+            $ids = $this->parseIds((string)$regions);
+        }
+        if (empty($ids)) {
+            return dataReturn(-1, '请至少选择一个地区');
+        }
+        $ids = array_values(array_unique($ids));
+
+        $cityMap = $this->cityMap();
+        foreach ($ids as $cid) {
+            if (!isset($cityMap[$cid])) {
+                return dataReturn(-1, '存在无效地区');
+            }
+        }
+        $price = $param['price'] ?? 0;
+        if (!is_numeric($price) || round((float)$price, 2) < 0) {
+            return dataReturn(-1, '价格不能为负数');
+        }
+
+        // 反查其它行是否已占用所选地区，避免同一地区出现两条运费
+        foreach ($model->where('id', '<>', $id)->select() as $other) {
+            $conflict = array_intersect($ids, $this->parseIds((string)($other['regions'] ?? '')));
+            if (!empty($conflict)) {
+                return dataReturn(-2, '所选地区已存在运费配置');
+            }
+        }
+
+        $model->where('id', $id)->update([
+            'regions' => implode(',', $ids),
+            'price' => round((float)$price, 2),
+        ]);
+        return dataReturn(0, '编辑成功');
+    }
+
+    /**
+     * deleteRow：删除单条配送区价格配置
+     */
+    public function deleteRow(int $id): array
+    {
+        $model = new ShippingTemplates();
+        if (empty($model->where('id', $id)->find())) {
+            return dataReturn(-1, '配送区不存在');
+        }
+        $model->where('id', $id)->delete();
+        return dataReturn(0, '删除成功');
+    }
+
+    /**
+     * parseIds：把逗号分隔的字符串解析成去重后的正整数 id 列表
+     */
+    private function parseIds(string $regions): array
+    {
+        $ids = [];
+        foreach (explode(',', $regions) as $part) {
+            $v = intval(trim($part));
+            if ($v > 0) {
+                $ids[] = $v;
+            }
+        }
+        return array_values(array_unique($ids));
+    }
+
+    /**
+     * cityMap：读取 sp_set_city，返回 id => [name, pid, level] 映射
+     */
+    private function cityMap(): array
+    {
+        $map = [];
+        foreach ((new SetCity())->field('id,pid,name,level')->select() as $c) {
+            $map[intval($c['id'])] = [
+                'name' => (string)$c['name'],
+                'pid' => intval($c['pid']),
+                'level' => intval($c['level']),
+            ];
+        }
+        return $map;
+    }
+
+    /**
+     * areaOptions：生成编辑弹窗可选的省/市地区选项（只取 level 1、2）
+     */
+    private function areaOptions(array $cityMap): array
+    {
+        $options = [];
+        foreach ($cityMap as $id => $info) {
+            if ($info['level'] == 1) {
+                $options[] = ['id' => $id, 'name' => $info['name'], 'label' => $info['name']];
+            } elseif ($info['level'] == 2) {
+                $pName = $cityMap[$info['pid']]['name'] ?? '';
+                $options[] = ['id' => $id, 'name' => $info['name'], 'label' => $pName . ' / ' . $info['name']];
+            }
+        }
+        return $options;
+    }
+
+    /**
+     * formatAreaName：把逗号分隔的 sp_set_city id 直接渲染成 name 列表，用中文逗号连接
+     */
+    private function formatAreaName(string $regions, array $cityMap): string
+    {
+        $names = [];
+        foreach ($this->parseIds($regions) as $id) {
+            if (!empty($cityMap[$id]['name'])) {
+                $names[] = $cityMap[$id]['name'];
+            }
+        }
+        return implode('，', $names);
     }
 }

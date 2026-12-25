@@ -7,13 +7,13 @@ namespace app\api\controller;
 use app\common\model\system\WebsiteAdv;
 use app\common\model\system\WebsiteLinks;
 use app\common\model\system\Customer;
-use app\common\service\ArticleService;
+use app\common\service\HelpService;
 use app\common\service\HotSearchService;
 use app\common\service\CartService;
 
 class WebCommon extends WebBase
 {
-    public function config(ArticleService $articleService, HotSearchService $hotSearchService, CartService $cartService)
+    public function config(HelpService $helpService, HotSearchService $hotSearchService, CartService $cartService)
     {
         $base = getConfByType('base');
         // 会员配置分组：取「展示翻页数量」下发给前台，缺省 0 表示不限制
@@ -38,7 +38,7 @@ class WebCommon extends WebBase
         $hotlist = $hotSearchService->getHotSearchList(8)['data'];
         $links = (new WebsiteLinks())->where(['status' => 1])->select()->toArray();
         $cus = (new Customer())->order('ord1 desc')->select()->toArray();
-        $foot = $articleService->getBottomHelp();
+        $foot = $helpService->getFooterHelp();
 
         $conf = [
             'website_title' => $base['website_title'] ?? '',

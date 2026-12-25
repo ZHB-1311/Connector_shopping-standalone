@@ -611,7 +611,11 @@ CREATE TABLE `sp_coupon` (
   `seller_id` int DEFAULT '0' COMMENT '所属商户id',
   `coupon_type` tinyint DEFAULT '2' COMMENT '优惠券类型 1:平台券 2:商户券',
   `name` varchar(155) DEFAULT '' COMMENT '优惠券名',
-  `type` tinyint DEFAULT '1' COMMENT '类型 1:满减券 2:折扣券',
+  `type` tinyint DEFAULT '1' COMMENT '类型 1:满减券 2:折扣券 3:运费券',
+  `is_freight` tinyint NOT NULL DEFAULT '0' COMMENT '是否运费券 1:是 0:否',
+  `max_freight_discount` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '运费券单笔最高抵扣（0=按面额）',
+  `freight_carrier` varchar(32) NOT NULL DEFAULT '' COMMENT '运费券限定快递 code（空=不限）',
+  `freight_max_num` tinyint NOT NULL DEFAULT '1' COMMENT '运费券单笔最多使用张数',
   `discount` decimal(2,2) DEFAULT '0.00' COMMENT '折扣额',
   `max_discount_amount` decimal(10,2) DEFAULT '0.00' COMMENT '最大优惠金额',
   `amount` decimal(10,2) DEFAULT '0.00' COMMENT '优惠券面额',
@@ -1304,6 +1308,7 @@ CREATE TABLE `sp_order` (
   `pay_way` tinyint DEFAULT '1' COMMENT '支付方式 1:微信 2:支付宝 3:余额',
   `pay_price` decimal(10,2) DEFAULT '0.00' COMMENT '实际支付金额',
   `pay_postage` decimal(10,2) DEFAULT '0.00' COMMENT '实际支付邮费',
+  `freight_snapshot` json DEFAULT NULL COMMENT '运费计算快照（v1）',
   `vip_discount` decimal(10,2) DEFAULT '0.00' COMMENT '会员优惠',
   `coupon_amount` decimal(10,2) DEFAULT '0.00' COMMENT '优惠券累计抵扣金额',
   `platform_coupon_amount` decimal(10,2) DEFAULT '0.00' COMMENT '平台优惠券抵扣金额',
@@ -2197,15 +2202,10 @@ CREATE TABLE `sp_set_express` (
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `sp_shipping_templates` (
   `id` int NOT NULL AUTO_INCREMENT COMMENT '模板id',
-  `seller_id` int DEFAULT '0' COMMENT '所属商户',
-  `name` varchar(155) DEFAULT '' COMMENT '运费模板名',
-  `type` tinyint DEFAULT '1' COMMENT '计费方式 1:按重量 2:按件数  3:按体积',
-  `sort` int DEFAULT '1' COMMENT '排序值，值越大越靠前',
-  `is_del` tinyint DEFAULT '1' COMMENT '1:正常 2:删除',
-  `create_time` datetime DEFAULT NULL COMMENT '创建时间',
-  `update_time` datetime DEFAULT NULL COMMENT '更新时间',
+  `regions` varchar(1000) NOT NULL DEFAULT '' COMMENT '配送区（sp_set_city 的 id，多个用英文逗号分隔）',
+  `price` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '价格',
   PRIMARY KEY (`id`) USING BTREE
-) ENGINE=InnoDB AUTO_INCREMENT=43 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='运费模板';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='运费模板（配送区价格）';
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -2831,3 +2831,58 @@ CREATE TABLE `sp_wechat_reply` (
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
+
+-- 2026-12-22/23/24 同步新增的表（与 database/migrations/*.sql、database/*.sql 保持一致）
+
+CREATE TABLE IF NOT EXISTS `sp_order_freight_adjust` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `original_id` int NOT NULL DEFAULT '0' COMMENT '原始聚合订单id',
+  `order_id` int NOT NULL DEFAULT '0' COMMENT '子订单id',
+  `seller_id` int NOT NULL DEFAULT '0' COMMENT '商户id',
+  `user_id` int NOT NULL DEFAULT '0' COMMENT '用户id',
+  `adjust_type` tinyint NOT NULL DEFAULT '1' COMMENT '类型 1:补收 2:退还',
+  `amount` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '调整金额（正数）',
+  `reason` varchar(255) NOT NULL DEFAULT '' COMMENT '原因：超重/偏远/多次发货',
+  `status` tinyint NOT NULL DEFAULT '1' COMMENT '状态 1:待支付/待处理 2:已完成 3:已取消',
+  `pay_order_no` varchar(64) NOT NULL DEFAULT '' COMMENT '补差支付单号',
+  `third_code` varchar(128) NOT NULL DEFAULT '' COMMENT '渠道流水号',
+  `operator_id` int NOT NULL DEFAULT '0' COMMENT '操作人id',
+  `operator_name` varchar(64) NOT NULL DEFAULT '' COMMENT '操作人',
+  `remark` varchar(255) NOT NULL DEFAULT '' COMMENT '备注',
+  `create_time` datetime DEFAULT NULL COMMENT '创建时间',
+  `finish_time` datetime DEFAULT NULL COMMENT '完成/取消时间',
+  PRIMARY KEY (`id`) USING BTREE,
+  KEY `idx_order` (`order_id`) USING BTREE,
+  KEY `idx_original` (`original_id`) USING BTREE,
+  KEY `idx_pay_no` (`pay_order_no`) USING BTREE,
+  KEY `idx_status` (`status`) USING BTREE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='运费补差记录';
+
+CREATE TABLE IF NOT EXISTS `sp_help` (
+  `id` int NOT NULL AUTO_INCREMENT COMMENT '主键id',
+  `pid` int NOT NULL DEFAULT '0' COMMENT '上级分类id，0为一级分类',
+  `title` varchar(155) NOT NULL DEFAULT '' COMMENT '标题/分类名',
+  `content` text COMMENT '正文内容(HTML)，分类可为空',
+  `sort` int NOT NULL DEFAULT '0' COMMENT '排序，越大越靠前',
+  `status` tinyint NOT NULL DEFAULT '1' COMMENT '状态 1启用 2禁用',
+  `create_time` datetime DEFAULT NULL COMMENT '创建时间',
+  `update_time` datetime DEFAULT NULL COMMENT '更新时间',
+  PRIMARY KEY (`id`) USING BTREE,
+  KEY `idx_pid_sort` (`pid`,`sort`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='帮助中心';
+
+CREATE TABLE IF NOT EXISTS `sp_site_visit` (
+  `id` int NOT NULL AUTO_INCREMENT COMMENT 'id',
+  `user_id` int NOT NULL DEFAULT '0' COMMENT '用户id 0:游客',
+  `ip` varchar(64) NOT NULL DEFAULT '' COMMENT '访问IP',
+  `date` date NOT NULL COMMENT '访问日期',
+  `path` varchar(255) NOT NULL DEFAULT '' COMMENT '最近访问页面',
+  `user_agent` varchar(500) NOT NULL DEFAULT '' COMMENT '浏览器UA',
+  `count` int NOT NULL DEFAULT '0' COMMENT '当日访问次数',
+  `create_time` datetime DEFAULT NULL COMMENT '当日首次访问时间',
+  `update_time` datetime DEFAULT NULL COMMENT '最近访问时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_visitor_date` (`user_id`,`ip`,`date`),
+  KEY `idx_date` (`date`),
+  KEY `idx_update` (`update_time`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='网站访问记录';

@@ -4,7 +4,7 @@
       <span class="title">用户日志</span>
       <span class="hint">按用户查看购物车、资料下载与浏览历史；勾选商品后点「生成信息单」</span>
       <div class="ops">
-        <el-button type="primary" :icon="Document" :disabled="(!selectedRows.length && !lastSheetIds.length) || addingInfo"
+        <el-button type="primary" :icon="Document" :disabled="activeTab === 'site' || (!selectedRows.length && !lastSheetIds.length) || addingInfo"
           :loading="addingInfo" @click="openInfoSheet">
           生成信息单{{ selectedRows.length ? '（' + selectedRows.length + '）' : '' }}
         </el-button>
@@ -15,14 +15,16 @@
       <el-tab-pane label="购物车" name="cart" />
       <el-tab-pane label="下载记录" name="down" />
       <el-tab-pane label="浏览历史" name="footprint" />
+      <el-tab-pane label="网站访问" name="site" />
     </el-tabs>
 
     <div class="filters">
       <el-input v-model="filters.userId" placeholder="用户ID（精确）" clearable style="width:150px"
         @keyup.enter="reload" @clear="reload" />
-      <el-input v-model="filters.keyword" placeholder="昵称 / 手机号 / 用户名" clearable style="width:210px"
+      <el-input v-model="filters.keyword" :placeholder="activeTab === 'site' ? '昵称 / 手机号 / 用户名 / IP' : '昵称 / 手机号 / 用户名'"
+        clearable :style="{ width: activeTab === 'site' ? '250px' : '210px' }"
         @keyup.enter="reload" @clear="reload" />
-      <el-input v-model="filters.goodsId" placeholder="商品ID（精确）" clearable style="width:150px"
+      <el-input v-if="activeTab !== 'site'" v-model="filters.goodsId" placeholder="商品ID（精确）" clearable style="width:150px"
         @keyup.enter="reload" @clear="reload" />
       <el-date-picker v-model="filters.time" type="datetimerange" value-format="YYYY-MM-DD HH:mm:ss"
         range-separator="~" start-placeholder="开始时间" end-placeholder="结束时间" style="width:330px" />
@@ -32,7 +34,7 @@
 
     <el-table :key="activeTab" v-loading="loading" :data="list" border stripe height="calc(100vh - 330px)"
       @selection-change="onSelectionChange">
-      <el-table-column type="selection" width="50" />
+      <el-table-column v-if="activeTab !== 'site'" type="selection" width="50" />
       <template v-if="activeTab === 'cart'">
         <el-table-column prop="id" label="ID" width="80" />
         <el-table-column prop="user_id" label="用户ID" width="90" />
@@ -86,7 +88,7 @@
         </el-table-column>
       </template>
 
-      <template v-else>
+      <template v-else-if="activeTab === 'footprint'">
         <el-table-column prop="id" label="ID" width="80" />
         <el-table-column prop="user_id" label="用户ID" width="90" />
         <el-table-column prop="nickname" label="昵称" width="130" show-overflow-tooltip />
@@ -109,6 +111,25 @@
         <el-table-column prop="date" label="访问日期" width="120" />
         <el-table-column prop="create_time" label="首次访问" width="170" />
         <el-table-column prop="update_time" label="最近访问" width="170" />
+      </template>
+
+      <template v-else>
+        <el-table-column prop="id" label="ID" width="80" />
+        <el-table-column prop="user_id" label="用户ID" width="90" />
+        <el-table-column label="访问者" min-width="200">
+          <template #default="{ row }">
+            <span v-if="Number(row.user_id) > 0">{{ row.nickname || row.username || row.phone || ('用户 ' + row.user_id) }}</span>
+            <el-tag v-else size="small" type="info">游客</el-tag>
+            <div v-if="Number(row.user_id) > 0" class="sub">{{ row.username || '-' }} / {{ row.phone || '-' }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column prop="ip" label="IP" width="140" />
+        <el-table-column prop="count" label="访问次数" width="100" />
+        <el-table-column prop="path" label="最近访问页面" min-width="220" show-overflow-tooltip />
+        <el-table-column prop="date" label="访问日期" width="120" />
+        <el-table-column prop="create_time" label="首次访问" width="170" />
+        <el-table-column prop="update_time" label="最近访问" width="170" />
+        <el-table-column prop="user_agent" label="浏览器UA" min-width="220" show-overflow-tooltip />
       </template>
 
       <template #empty><el-empty description="暂无数据" :image-size="70" /></template>
@@ -222,7 +243,7 @@ import request from '@/utils/request'
 // 引入列表解析工具，兼容后端分页的多种嵌套形态
 import { pickList, pickTotal } from '@/utils/list'
 
-// 当前选中的日志类型：cart=购物车 / down=下载记录 / footprint=浏览足迹
+// 当前选中的日志类型：cart=购物车 / down=下载记录 / footprint=浏览足迹 / site=网站访问
 const activeTab = ref('cart')
 // 表格数据，每次查询成功后整体替换
 const list = ref([])
@@ -268,8 +289,8 @@ function buildBody() {
   if (filters.userId) body.append('user_id', filters.userId)
   // 填了关键词才传
   if (filters.keyword) body.append('keyword', filters.keyword)
-  // 填了商品ID才传
-  if (filters.goodsId) body.append('goods_id', filters.goodsId)
+  // 填了商品ID才传；网站访问没有商品维度，不传
+  if (filters.goodsId && activeTab.value !== 'site') body.append('goods_id', filters.goodsId)
   // 时间范围选满两端才传
   if (Array.isArray(filters.time) && filters.time.length === 2) {
     // 用方括号形式，PHP 才会解析成 time[0] / time[1]

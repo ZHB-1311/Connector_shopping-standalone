@@ -8,7 +8,6 @@
 // +----------------------------------------------------------------------
 // | Author: NickBai  <1902822973@qq.com>
 // +----------------------------------------------------------------------
-
 namespace app\api\subscribe;
 
 use app\common\model\seller\SellerPreSettle;
@@ -56,11 +55,12 @@ class EventSubscribe
         event('IntegralPresent', $param);
         // 处理付费会员的节省记录
         event('VipSave', $param);
-        // 进入结算冻结期
+        // 进入结算冻结期（待结算金额口径统一到 SettleAmountService）
+        $settle = \app\common\service\SettleAmountService::compute($param);
         (new SellerPreSettle())->insertOne([
             'seller_id' => $param['seller_id'],
             'order_id' => $param['id'],
-            'amount' => round($param['settle_amount'] + $param['pay_price'], 2),
+            'amount' => $settle['total'],
             'settle_time' => date('Y-m-d H:i:s', time() + 7 * 86400),
             'create_time' => now(),
         ]);

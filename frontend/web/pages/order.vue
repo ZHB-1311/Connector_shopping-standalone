@@ -92,7 +92,7 @@
 
                 <div class="od-goods__col">
                   <span class="od-goods__colk">单价</span>
-                  <span class="od-goods__colv"><i>¥</i>{{ money(g.price) }}</span>
+                  <span class="od-goods__colv"><i>¥</i>{{ money(unitPrice(g)) }}</span>
                 </div>
                 <div class="od-goods__col">
                   <span class="od-goods__colk">数量</span>
@@ -208,6 +208,22 @@
                   <template v-else>无可用券</template>
                 </dd>
               </div>
+              <!-- 运费券：只抵扣运费，平台承担；与平台券可叠加，每张单据限选一张 -->
+              <div class="od-sum__row od-coupon" :class="{ 'is-on': showFreightCoupons }"
+                   v-if="(trial?.freight_coupon_list || []).length"
+                   @click="showFreightCoupons = !showFreightCoupons">
+                <dt>运费券</dt>
+                <dd class="num coupon-pick">
+                  <template v-if="selectedFreightCoupon">
+                    -¥{{ trial?.freight_coupon_discount || 0 }}
+                    <span class="coupon-pick__switch" @click.stop="pickFreightCoupon(null)">[取消]</span>
+                  </template>
+                  <template v-else>
+                    请选择<span class="coupon-pick__switch">[选择]</span>
+                  </template>
+                </dd>
+              </div>
+
               <!-- 选券面板：仅在有可用券且展开时显示 -->
               <div v-if="showCoupons && trial?.platform_coupon_list?.length" class="od-coupon__panel">
                 <div v-for="c in trial.platform_coupon_list" :key="c.code"
@@ -225,9 +241,26 @@
                 <div class="od-coupon__clear" @click="pickCoupon(null)">不使用优惠券</div>
               </div>
 
+              <!-- 运费券选券面板：与平台券面板同样式，单选一张 -->
+              <div v-if="showFreightCoupons && (trial?.freight_coupon_list || []).length" class="od-coupon__panel">
+                <div v-for="c in trial.freight_coupon_list" :key="c.code"
+                     class="od-coupon__item" :class="{ on: selectedFreightCoupon?.code === c.code }"
+                     @click="pickFreightCoupon(c)">
+                  <div class="od-coupon__main">
+                    <b>¥{{ c.amount }}</b>
+                    <span class="od-coupon__name">{{ c.name }}</span>
+                  </div>
+                  <div class="od-coupon__sub">
+                    {{ c.is_threshold == 1 ? '满¥' + c.threshold_amount + '可用' : '无门槛' }}
+                    · 抵运费{{ Number(c.max_freight_discount) > 0 ? '，最高¥' + c.max_freight_discount : '' }}
+                  </div>
+                </div>
+                <div class="od-coupon__clear" @click.stop="pickFreightCoupon(null)">不使用运费券</div>
+              </div>
+
               <div class="od-sum__row">
                 <dt>运费</dt>
-                <dd class="num"><i>¥</i>{{ trial?.total_postage ?? 0 }}</dd>
+                <dd class="num"><template v-if="!trialError"><i>¥</i>{{ trial?.address_postage ?? 0 }}</template><template v-else>—</template></dd>
               </div>
               <!-- 优惠券抵扣金额：仅在有减免时展示 -->
               <div class="od-sum__row is-cut" v-if="Number(trial?.platform_coupon_discount) > 0">
@@ -236,10 +269,12 @@
               </div>
               <div class="od-sum__row is-total">
                 <dt>应付总额</dt>
-                <dd class="num"><i>¥</i><b id="goods-real-pay">{{ trial?.total_real_pay ?? subtotal }}</b></dd>
+                <dd class="num"><template v-if="!trialError"><i>¥</i><b id="goods-real-pay">{{ trial?.total_real_pay ?? subtotal }}</b></template><template v-else>—</template></dd>
               </div>
             </dl>
 
+            <!-- 试算失败时展示后端原因（如「商品运费模板未配置」），避免静默显示 ¥0 误导 -->
+            <p v-if="trialError" class="od-trial-err">{{ trialError }}</p>
 
             <div class="od-sum__addr">
               <span class="od-sum__addrk">寄送至</span>
@@ -250,14 +285,23 @@
               <p v-else class="od-sum__addrno">尚未选择收货地址</p>
             </div>
 
-            <button class="od-submit" type="button" :disabled="submitting" @click="submit">
-              {{ submitting ? '提交中...' : '立即下单' }}
+            <button class="od-submit" type="button" :disabled="submitting || !!trialError" @click="submit">
+              {{ submitting ? '提交中...' : (trialError ? '请联系客服解决' : '立即下单') }}
             </button>
             <p class="od-sum__note">提交订单即表示已阅读并同意《用户协议》与《隐私政策》</p>
           </div>
         </aside>
       </div>
     </div>
+    <!-- 微信扫码支付弹窗：支付成功后自动跳订单列表 -->
+    <QrPayModal
+      v-model:open="qrOpen"
+      :qr-url="qrUrl"
+      :amount="qrAmount"
+      :order-id="qrOrderId"
+      @paid="onQrPaid"
+      @close="onQrClose"
+    />
   </div>
 </template>
 
@@ -274,6 +318,8 @@ const addresses = ref<any[]>([])
 const address = ref<any>(null)
 const payWay = ref('wechat_pay')
 const trial = ref<any>(null)
+// trialError：承接试算失败原因，避免 catch 吞错后页面把运费静默显示成 ¥0
+const trialError = ref('')
 const submitting = ref(false)
 const payWayMap = ref<Record<string, any>>({})
 /* 图片 404 时降级为占位图标，避免破图 + alt 文字撑乱卡片 */
@@ -283,21 +329,108 @@ const imgFail = ref<Record<number, boolean>>({})
 const platformCoupon = ref<string>('')
 // 选中的券对象：仅用于页面展示名称/面额，不参与提交
 const selectedCoupon = ref<any>(null)
-// 选券面板是否展开
+// 选中的运费券对象：试算/下单时取其 code 传给后端，仅抵扣运费
+const selectedFreightCoupon = ref<any>(null)
+// 选券面板是否展开（平台券）
 const showCoupons = ref(false)
+// 运费券选券面板是否展开；与平台券各自独立，可同时选用
+const showFreightCoupons = ref(false)
 
 
 const hasPayWay = computed(() =>
   ['wechat_pay', 'alipay', 'balance_pay'].some((k) => Number(payWayMap.value[k]) === 1)
 )
-const subtotal = computed(() => items.value.reduce((s, g) => s + Number(g.price) * g.num, 0).toFixed(2))
+
+// 扫码支付弹窗状态：下单后拿到微信 code_url 时展示二维码并轮询支付结果
+// qrOpen：弹窗开关
+const qrOpen = ref(false)
+// qrUrl：微信 Native 支付二维码链接
+const qrUrl = ref('')
+// qrAmount：弹窗展示的应付金额
+const qrAmount = ref<string | number>('')
+// qrOrderId：新建订单的 id，用于轮询订单支付状态
+const qrOrderId = ref<number | string>('')
+
+// pickQrUrl：从支付接口返回里取出二维码链接，兼容 qr_code/code_url 两种字段名
+function pickQrUrl(pay: any): string {
+  // 依次尝试常见字段，都取不到返回空串
+  return String(pay?.qr_code || pay?.code_url || pay?.qrCode || pay?.data?.qr_code || '')
+}
+
+// findLatestPendingOrderId：下单后查最新一笔待支付订单的 id，给弹窗轮询用
+async function findLatestPendingOrderId(): Promise<number | string> {
+  try {
+    // 按状态 2（待支付）查最新一条，按 id 倒序排列
+    const d: any = await apiGet<any>('/api/userOrder/index', { status: 2, page: 1, limit: 1 })
+    // 兼容分页对象挂在不同层级
+    const p = d?.list || d
+    // 取第一条的 id，拿不到返回空串
+    return (p?.data || [])[0]?.id || ''
+  } catch {
+    // 查询失败不阻塞弹窗展示
+    return ''
+  }
+}
+
+// onQrPaid：弹窗检测到支付成功后，提示并跳转到订单列表
+async function onQrPaid() {
+  // 关闭弹窗
+  qrOpen.value = false
+  // 提示用户
+  alert('支付成功')
+  // 跳订单列表查看最新状态
+  await navigateTo('/user/order')
+}
+
+// onQrClose：用户手动关闭二维码弹窗，视为稍后支付，跳订单列表
+async function onQrClose() {
+  // 关闭弹窗
+  qrOpen.value = false
+  // 去订单列表，可继续对这笔待支付订单发起支付
+  await navigateTo('/user/order')
+}
+// roundPrice：把单价四舍五入到 2 位再转成数字，和购物车页的金额口径保持一致
+function roundPrice(v: any): number {
+  // money 返回 toFixed(2) 字符串，再转回数字才能参与乘法
+  return Number(money(v))
+}
+
+// trialPriceMap：后端试算会按阶梯价/规格价/清仓价重算单价，用「商品id_规格id」建映射，让清单单价与 total_amount 同口径
+const trialPriceMap = computed<Record<string, number>>(() => {
+  // 从试算返回的每个商户 order_list 里收集 goodsList 单价
+  const map: Record<string, number> = {}
+  for (const ol of (trial.value?.order_list || [])) {
+    for (const g of (ol.goodsList || [])) {
+      // 后端按商品id+规格id聚合数量后只给一个单价，故 key 不带数量，避免同商品多行时匹配不上
+      map[`${g.goods_id}_${g.rule_id || 0}`] = roundPrice(g.price)
+    }
+  }
+  return map
+})
+
+// unitPrice：优先取后端试算重算后的单价，试算未返回时退回购物车落库价
+function unitPrice(g: any): number {
+  // 与 trialPriceMap 用同样的 key 规则查找（商品id+规格id，不含数量）
+  const key = `${g.id}_${g.rule_id || 0}`
+  // 命中后端重算价就用它，否则用购物车价兜底
+  return trialPriceMap.value[key] ?? roundPrice(g.price)
+}
+
+const subtotal = computed(() => {
+  // 逐行累加时优先用后端试算单价，保证「小计之和 = 商品总价 total_amount」
+  const sum = items.value.reduce((s, g) => s + unitPrice(g) * Number(g.num || 0), 0)
+  // 固定两位小数输出，避免浮点尾数干扰
+  return sum.toFixed(2)
+})
 const goodsNum = computed(() => items.value.reduce((s, g) => s + Number(g.num || 0), 0))
 
 function picOf(g: any): string {
   return firstImage(g?.image) || ''
 }
+// lineTotal：单个商品行的小计，用与显示单价相同的后端重算价乘数量
 function lineTotal(g: any): string {
-  return (Number(g.price) * Number(g.num || 0)).toFixed(2)
+  // 用 unitPrice 保证「单价 × 数量 = 小计」，且与后端 total_amount 同口径
+  return (unitPrice(g) * Number(g.num || 0)).toFixed(2)
 }
 
 async function loadAddress() {
@@ -311,13 +444,17 @@ async function loadAddress() {
 }
 
 async function runTrial() {
+  // 空购物车不试算，直接返回
   if (!items.value.length) return
+  // 每次试算前先清空上一次的错误，避免成功后仍残留旧提示
+  trialError.value = ''
   try {
     const d = await apiPost<any>('/api/order/trail', {
       goods: items.value.map((g) => ({ goods_id: g.id, rule_id: g.rule_id, num: g.num, pinname: g.pinname || '' })),
       address_id: address.value?.id || 0,
       seller_coupon: [],
       platform_coupon: platformCoupon.value,
+      freight_coupon: selectedFreightCoupon.value?.code || '',
       useIntegral: false
     })
     trial.value = d
@@ -325,8 +462,14 @@ async function runTrial() {
       platformCoupon.value = ''
       selectedCoupon.value = null
     }
-  } catch {
-    /* ignore */
+    if (selectedFreightCoupon.value && !(d.freight_coupon_list || []).some((x: any) => x.code === selectedFreightCoupon.value.code)) {
+      selectedFreightCoupon.value = null
+    }
+  } catch (e: any) {
+    // 试算失败时清空旧结果，避免沿用上一次的金额误导用户
+    trial.value = null
+    // 把后端返回的错误文案显示出来，例如「商品运费模板未配置」
+    trialError.value = e?.message || '订单试算失败，请稍后重试'
   }
 }
 
@@ -335,21 +478,39 @@ function pickAddress(a: any) {
   runTrial()
 }
 
-// 选中或取消平台券：把 code 存进状态，收起面板并重新试算，刷新减免与应付
+// pickFreightCoupon：选择或取消运费券（传 null 表示不使用）；与平台券可叠加，改完重新试算刷新减免与应付
+function pickFreightCoupon(c: any) {
+  // 把选中的运费券对象写进响应式状态，模板据此显示抵扣金额与高亮
+  selectedFreightCoupon.value = c
+  // 收起运费券选券面板，避免遮挡费用明细
+  showFreightCoupons.value = false
+  // 重新调用后端试算，让运费券抵扣进入应付总额
+  runTrial()
+}
+
+// pickCoupon：选中或取消平台券；与运费券可叠加，改完重新试算刷新减免与应付
 function pickCoupon(c: any) {
+  // 选中时把券码存进状态，提交给后端按 code 核销
   if (c) {
-    platformCoupon.value = c.code   // 存 code，后端按 code 核销
+    platformCoupon.value = c.code
+    // 保存券对象，仅用于面板展示名称/面额与高亮
     selectedCoupon.value = c
   } else {
-    platformCoupon.value = ''       // 不使用优惠券
+    // 取消时清空券码，表示不使用平台券
+    platformCoupon.value = ''
+    // 同步清空展示对象，恢复「请选择」状态
     selectedCoupon.value = null
   }
+  // 收起平台券选券面板
   showCoupons.value = false
+  // 重新调用后端试算，让平台券抵扣进入应付总额
   runTrial()
 }
 
 
 async function submit() {
+  // 试算失败时禁止下单，避免跳过运费等校验直接落单
+  if (trialError.value) return alert(trialError.value)
   if (!address.value) return alert('请选择收货地址')
   submitting.value = true
   try {
@@ -362,21 +523,35 @@ async function submit() {
       cart_id: cartIds,
       seller_coupon: [],
       platform_coupon: platformCoupon.value,
+      freight_coupon: selectedFreightCoupon.value?.code || '',
       remark: [],
       useIntegral: false
     })
     checkoutState.value = null
     await refreshCart()
     const pay = res
+    // 支付宝等返回收银台地址时直接跳转
     if (typeof pay === 'string' && /^https?:\/\//.test(pay)) {
       window.location.href = pay
       return
     }
-    if (pay?.code_url || pay?.qr_code) {
-      alert('订单已创建，请扫码支付')
-    } else {
-      alert('订单提交成功')
+    // 微信扫码支付：取出二维码链接，弹窗展示并轮询支付结果
+    const qr = pickQrUrl(pay)
+    // 有二维码就弹窗，不再用 alert
+    if (qr) {
+      // 记下二维码链接
+      qrUrl.value = qr
+      // 展示金额，优先用后端返回实付金额，其次用试算金额
+      qrAmount.value = pay?.pay_price ?? trial.value?.total_real_pay ?? ''
+      // 查刚创建的待支付订单 id，供弹窗轮询
+      qrOrderId.value = await findLatestPendingOrderId()
+      // 打开扫码弹窗
+      qrOpen.value = true
+      // 停留当前页，等支付完成后由弹窗回调跳转
+      return
     }
+    // 余额支付等无需扫码的情况，提示并跳订单列表
+    alert('订单提交成功')
     await navigateTo('/user/order')
   } catch (e: any) {
     alert(e?.message || '下单失败')
@@ -943,7 +1118,6 @@ await runTrial()
   font-weight: 800;
   line-height: 1;
 }
-
 .od-sum__addr {
   padding: 12px 14px;
   margin-bottom: 16px;
@@ -1012,6 +1186,15 @@ await runTrial()
   background: var(--c-line);
   color: var(--c-label);
   cursor: not-allowed;
+}
+.od-trial-err {
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  border-radius: var(--r-sm);
+  background: var(--c-hot-soft, #fff1f2);
+  color: var(--c-hot, #e11d48);
+  font-size: 13px;
+  line-height: 1.5;
 }
 .od-sum__note {
   margin: 12px 0 0;

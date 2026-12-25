@@ -352,7 +352,7 @@
                         <p>
                           <em class="text-muted">总价：</em
                           ><span
-                            >￥<em>{{ unitPrice > 0 ? money(qty * unitPrice) : '面议' }}</em></span
+                            >￥<em>{{ unitPrice > 0 ? money(qty * Number(money(unitPrice))) : '面议' }}</em></span
                           >
                         </p>
                       </div>
@@ -1360,7 +1360,8 @@ const origPrice = computed(() => {
   return ''
 })
 
-const totalPrice = computed(() => (unitPrice.value > 0 ? qty.value * unitPrice.value : 0))
+// 总价按「向上舍后的阶梯单价 × 数量」算，与购物车/结算页口径一致（0.08×10=0.80，不是 0.075×10=0.75）
+const totalPrice = computed(() => (unitPrice.value > 0 ? qty.value * Number(money(unitPrice.value)) : 0))
 const shownTotal = ref(0)
 const moreOps = ref(false)
 

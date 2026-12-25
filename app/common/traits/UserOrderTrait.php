@@ -237,7 +237,7 @@ trait UserOrderTrait
             'step' => 2,
             'refund_type' => $param['refund_type'],
             'refund_way' => 1,
-            'refund_price' => $orderInfo['pay_price'],
+            'refund_price' => \app\common\service\FreightRefundService::wholeOrderRefund($orderInfo),
             'refund_num' => $orderInfo['total_num'],
             'apply_refund_reason' => $param['apply_refund_reason'],
             'refund_img' => $param['refund_img'] ?? '',
@@ -297,7 +297,8 @@ trait UserOrderTrait
             $orderInfo = $param['order_info'];
             unset($param['order_info']);
             // 本次实际要退的金额 (实际支付 - 邮费) * (申请的商品的金额 / 订单总金额)
-            $refundPrice = round(($orderInfo['pay_price'] - $orderInfo['pay_postage']) * ($totalAmount / $orderInfo['order_price']), 2);
+            // 部分退不退运费：走 FreightRefundService::partOrderRefund
+            $refundPrice = \app\common\service\FreightRefundService::partOrderRefund($orderInfo, (float)$totalAmount);
 
             if ($refundIntegral > 0) {
                 $ratio = getConfByType('integral')['deduction_ratio'];

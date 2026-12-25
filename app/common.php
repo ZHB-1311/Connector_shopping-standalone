@@ -597,6 +597,15 @@ function resolveLadderPrice(int $num, $tiers): float
 }
 
 /**
+ * price2：把单价四舍五入（向上舍）到 2 位小数，与前端 money() 同口径。
+ * 以详情页阶梯价为权威：0.075 → 0.08，购物车、合计、结算页全部按此单价乘数量。
+ */
+function price2($v): float
+{
+    return round((float)$v, 2);
+}
+
+/**
  * 统一取价：前台详情 / 加入购物车 / 下单结算同一套规则
  * @param mixed  $goodsInfo sp_goods 行（Model 或数组，需含 price / highest_price / listprice / pin）
  * @param int    $num       购买数量

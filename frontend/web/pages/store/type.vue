@@ -673,23 +673,25 @@ function letterColor(l: string): string {
   flex: 0 0 100%;
   /* 一排 7 个（轮播每页 7 列 × 3 行 = 21 个） */
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  grid-auto-rows: 74px;
+  grid-auto-rows: 104px;
   gap: 10px;
 }
 .bt-hot__card {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 8px;
+  padding: 3px;
   border-radius: var(--r-sm);
   background: #fff;
   text-decoration: none;
   box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
   transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
+/* 用 width/height 100% 撑满卡片：max-width/max-height 只能缩小原图，小 logo 不会被放大 */
 .bt-hot__card img {
-  max-width: 100%;
-  max-height: 100%;
+  display: block;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
 }
 .bt-hot__card em {
@@ -976,7 +978,7 @@ function letterColor(l: string): string {
   .bt-hot__page {
     /* 窄屏降列：7 列的一半取 3 列 */
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    grid-auto-rows: 62px;
+    grid-auto-rows: 80px;
     gap: 8px;
   }
 }

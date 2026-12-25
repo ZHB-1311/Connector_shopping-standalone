@@ -233,6 +233,15 @@
     <p>订单不存在或无权查看</p>
     <NuxtLink class="odt-btn" to="/user/order">返回订单列表</NuxtLink>
   </div>
+  <!-- 微信扫码支付弹窗：支付成功后刷新订单详情 -->
+  <QrPayModal
+    v-model:open="qrOpen"
+    :qr-url="qrUrl"
+    :amount="qrAmount"
+    :order-id="id"
+    @paid="onQrPaid"
+    @close="onQrClose"
+  />
 </template>
 
 <script setup lang="ts">
@@ -442,6 +451,32 @@ async function loadPayConf() {
 // busy：操作进行中，禁用所有按钮，避免重复提交
 const busy = ref(false)
 
+// 扫码支付弹窗状态：发起微信支付后展示二维码并轮询订单状态
+// qrOpen：弹窗开关
+const qrOpen = ref(false)
+// qrUrl：微信 Native 支付二维码链接
+const qrUrl = ref('')
+// qrAmount：弹窗展示的应付金额
+const qrAmount = ref<string | number>('')
+
+// onQrPaid：弹窗检测支付成功后关闭弹窗并刷新详情
+async function onQrPaid() {
+  // 关闭弹窗
+  qrOpen.value = false
+  // 提示成功
+  alert('支付成功')
+  // 刷新订单详情
+  await refresh()
+}
+
+// onQrClose：用户关闭弹窗后刷新一次详情（可能已支付但未检测到）
+async function onQrClose() {
+  // 关闭弹窗
+  qrOpen.value = false
+  // 刷新详情
+  await refresh()
+}
+
 // ==================== 操作 ====================
 
 // cancelOrder：取消订单（待支付可用），成功后刷新页面数据
@@ -485,7 +520,19 @@ async function goPay() {
       window.location.href = d
       return
     }
-    // 其它情况（扫码/公众号）提示用户去支付页完成
+    // 微信扫码支付：取出二维码链接弹窗展示
+    const qr = String(d?.qr_code || d?.code_url || d?.qrCode || '')
+    // 有二维码就打开弹窗并轮询支付结果
+    if (qr) {
+      // 二维码内容
+      qrUrl.value = qr
+      // 应付金额，优先用后端返回的 pay_price
+      qrAmount.value = d?.pay_price ?? order.value?.pay_price ?? ''
+      // 打开弹窗
+      qrOpen.value = true
+      return
+    }
+    // 其它情况（公众号等）提示用户去支付页完成
     alert('支付参数已生成，请按提示完成支付')
     // 刷新一下，状态可能已变
     await refresh()

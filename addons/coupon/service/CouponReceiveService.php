@@ -205,6 +205,9 @@ class CouponReceiveService
             $list[$key]['is_threshold'] = $info['is_threshold'];
             $list[$key]['threshold_amount'] = $info['threshold_amount'];
             $list[$key]['discount'] = $info['discount'];
+            $list[$key]['is_freight'] = intval($info['is_freight'] ?? 0);
+            $list[$key]['max_freight_discount'] = $info['max_freight_discount'] ?? 0;
+            $list[$key]['freight_carrier'] = $info['freight_carrier'] ?? '';
         }
 
         return dataReturn(0, 'success', $list);

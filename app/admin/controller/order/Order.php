@@ -13,6 +13,7 @@ use app\admin\controller\Base;
 namespace app\admin\controller\order;
 
 use app\admin\service\OrderService;
+use app\admin\service\RefundService;
 use app\common\model\order\OrderStatusChange;
 use app\common\model\system\SetExpress;
 use think\facade\Db;
@@ -130,5 +131,68 @@ class Order extends Base
     public function complete(OrderService $orderService)
     {
         return json($orderService->completeOrder(input('param.id')));
+    }
+
+    /**
+     * 取消已支付订单并原路退款（待发货 / 待收货 / 部分发货）
+     */
+    public function cancel(RefundService $refundService)
+    {
+        // 兼容 post/get 两种传参
+        $orderId = intval(input('post.order_id', input('param.order_id', 0)));
+        // 取消原因可选
+        $reason = trim((string)input('post.reason', input('param.reason', '')));
+
+        return json($refundService->cancelPaidOrder($orderId, $reason));
+    }
+
+    /**
+     * 创建运费补差单（超重 / 偏远 / 多次发货）
+     */
+    public function adjustFreightCreate()
+    {
+        $orderId = intval(input('post.order_id', 0));
+        $order = (new \app\common\model\order\Order())->where('id', $orderId)->find();
+        if (empty($order)) {
+            return json(dataReturn(-1, '订单不存在'));
+        }
+        $order = $order->toArray();
+        return json(\app\common\service\FreightAdjustService::create([
+            'original_id' => $order['original_id'] ?? 0,
+            'order_id' => $orderId,
+            'seller_id' => $order['seller_id'] ?? 0,
+            'user_id' => $order['user_id'] ?? 0,
+            'adjust_type' => intval(input('post.adjust_type', 1)),
+            'amount' => input('post.amount', 0),
+            'reason' => input('post.reason', ''),
+            'remark' => input('post.remark', ''),
+            'operator_id' => intval(input('post.operator_id', 0)),
+            'operator_name' => input('post.operator_name', ''),
+        ]));
+    }
+
+    /**
+     * 查询某订单的运费补差记录
+     */
+    public function adjustFreightList()
+    {
+        return json(dataReturn(0, 'success', \app\common\service\FreightAdjustService::listByOrder(intval(input('param.order_id', 0)))));
+    }
+
+    /**
+     * 运营标记补差完成/取消（补差为线下沟通或另行支付时使用）
+     */
+    public function adjustFreightFinish()
+    {
+        $id = intval(input('post.id', 0));
+        $status = intval(input('post.status', 2));
+        if ($status == 3) {
+            return json(\app\common\service\FreightAdjustService::cancel($id, (string)input('post.remark', '')));
+        }
+        $row = \think\facade\Db::name('order_freight_adjust')->where('id', $id)->find();
+        if (empty($row)) {
+            return json(dataReturn(-1, '补差记录不存在'));
+        }
+        return json(\app\common\service\FreightAdjustService::finish($row['pay_order_no'], (string)input('post.third_code', '')));
     }
 }

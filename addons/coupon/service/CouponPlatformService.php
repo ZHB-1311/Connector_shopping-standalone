@@ -55,6 +55,10 @@ class CouponPlatformService
         }
 
         // 平台券恒为全场券(use_type=1)，无需预加载 typeInfo（且线上库无 sp_coupon_use_type 表）
+        // 传 is_freight=1 时，优先用该条件精确筛选；前端传了就只查运费券
+        if (isset($param['is_freight']) && $param['is_freight'] !== '') {
+            $where[] = ['is_freight', '=', intval($param['is_freight'])];
+        }
         $list = $this->couponPlatformModel->where($where)->order('id desc')->paginate($limit)->each(function ($item) {
             $item->type_txt = $this->couponType[$item->type] ?? '';
             $item->status_txt = $this->couponStatus[$item->status] ?? '';
@@ -139,6 +143,14 @@ class CouponPlatformService
         $param['use_type'] = 1;
         $param['is_limit_num'] = $param['is_limit_num'] ?? 2;
         $param['is_threshold'] = $param['is_threshold'] ?? 2;
+        // 运费券字段规范化：运费券只能由平台承担
+        $param['is_freight'] = intval($param['is_freight'] ?? 0) === 1 ? 1 : 0;
+        if ($param['is_freight'] === 1) {
+            $param['max_freight_discount'] = round((float)($param['max_freight_discount'] ?? 0), 2);
+            $param['freight_carrier'] = trim((string)($param['freight_carrier'] ?? ''));
+            $param['freight_max_num'] = max(1, intval($param['freight_max_num'] ?? 1));
+            $param['share_percent'] = 0; // 运费券由平台承担
+        }
         unset($param['seller_type'], $param['datetime_range']);
 
         $res = $this->couponPlatformModel->insertOne($param);
@@ -234,7 +246,8 @@ class CouponPlatformService
         // 白名单：只允许这些键进入更新，杜绝改归属/领取计数
         $allow = ['name', 'type', 'amount', 'discount', 'max_discount_amount', 'max_receive_num',
             'is_limit_num', 'total_num', 'is_threshold', 'threshold_amount', 'validity_type',
-            'datetime_range', 'receive_useful_day', 'share_percent', 'description', 'sort'];
+            'datetime_range', 'receive_useful_day', 'share_percent', 'description', 'sort',
+            'is_freight', 'max_freight_discount', 'freight_carrier', 'freight_max_num'];
         $data = [];
         foreach ($allow as $k) {
             if (isset($param[$k])) {
@@ -272,6 +285,12 @@ class CouponPlatformService
         }
 
         $data['use_type'] = 1; // 强制全场券
+        if (isset($data['is_freight'])) {
+            $data['is_freight'] = intval($data['is_freight']) === 1 ? 1 : 0;
+            if ($data['is_freight'] === 1) {
+                $data['share_percent'] = 0; // 运费券由平台承担
+            }
+        }
         $data['update_time'] = now();
 
         // 已领完且调大总量 → 恢复进行中

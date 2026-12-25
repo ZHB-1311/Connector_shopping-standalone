@@ -39,10 +39,6 @@
             </div>
           </form>
           <input ref="fileInput" type="file" accept=".xls,.xlsx,.csv" style="display: none" @change="onFile">
-          <div class="rep-code" style="margin-top: 16px;">
-            <input v-model.trim="bomCode" class="layui-input inp" placeholder="或输入BOM编号查询" @keyup.enter="loadCode">
-            <span class="ser" @click="loadCode">查询</span>
-          </div>
           <p v-if="uploadMsg" class="muted" style="margin-top: 10px;">{{ uploadMsg }}</p>
           <div class="clear"></div>
         </div>
@@ -80,24 +76,22 @@
                   <li :class="{ 'is-active': activeTab === 'match1' }" @click="activeTab='match1'">完全匹配(<em>{{ match1count }}</em>)</li>
                   <li :class="{ 'is-active': activeTab === 'match2' }" @click="activeTab='match2'">待确认(<em>{{ match2count }}</em>)</li>
                   <li :class="{ 'is-active': activeTab === 'match0' }" @click="activeTab='match0'">无匹配(<em>{{ match0count }}</em>)</li>
+                  <li class="bomTabs-add" @click="openAdd"><i class="layui-icon">&#xe654;</i>新增物料</li>
                 </ul>
-              </td>
-              <td style="text-align: right; float: right; margin-top: 10px; font-size: 14.5px;">
-                <a class="operation-btn editNum" href="javascript:" style="display: none;"><i class="layui-icon">&#xe6b2;</i>修改采购数量<span></span></a>
-                <a class="operation-btn" href="javascript:" @click.prevent="openAdd"><i class="layui-icon">&#xe654;</i>新增物料</a>
               </td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <!-- 7 列：图片 / 需求型号 / 型号信息 / 参数 / 数量 / 价格 / 操作 -->
+      <!-- 8 列：复选框 / 图片 / 需求型号 / 型号信息 / 参数 / 数量 / 价格 / 操作 -->
       <table class="bomLstTab" cellpadding="0" cellspacing="0">
         <thead>
           <tr>
+            <th width="40"><input type="checkbox" @change="toggleAll"></th>
             <th width="100">图片</th>
             <th width="240">需求型号/规格</th>
-            <th width="300">型号信息</th>
+            <th width="110">型号信息</th>
             <th width="300">参数</th>
             <th width="110">数量</th>
             <th width="110">价格</th>
@@ -106,35 +100,50 @@
         </thead>
         <tbody id="bomLstTbody">
           <tr v-for="c in filtered" :id="`o${c.keys}`" :key="c.keys">
-            <!-- 图片：匹配到商品时显示 sp_goods 主图，未匹配显示占位横线 -->
+            <!-- 复选框：仅匹配到商品的行可选 -->
+            <td class="v-chk">
+              <input v-if="c.isn === 1" v-model="selected" type="checkbox" :value="c.list?.id" class="ckOrder">
+            </td>
+            <!-- 图片：匹配到商品时显示 sp_goods 主图，未匹配显示占位横线；尺寸交给 CSS 铺满 -->
             <td class="v-img">
-              <img v-if="c.isn === 1 && c.list?.imgurl" :src="c.list.imgurl" width="60" height="60" alt="">
+              <img v-if="c.isn === 1 && c.list?.imgurl" :src="c.list.imgurl" alt="">
               <span v-else>—</span>
             </td>
 
-            <!-- 需求型号/规格：点型号跳商品详情，未匹配时只显示文字 -->
+            <!-- 需求型号/规格：模糊匹配时显示匹配型号，多出的字符标橙并提示甄别 -->
             <td class="v2">
-              <NuxtLink v-if="c.isn === 1" class="sname" :to="`/goods/${c.list?.id}`" target="_blank">{{ c.cont?.sku || c.cont?.arr }}</NuxtLink>
+              <NuxtLink v-if="c.isn === 1" class="sname" :to="`/goods/${c.list?.id}`" target="_blank">
+                <template v-if="c.match === 2">
+                  <span class="text-warning">{{ diffPrefix(c) }}</span>{{ c.cont?.sku }}<span class="text-warning">{{ diffSuffix(c) }}</span>
+                </template>
+                <template v-else>{{ c.cont?.sku || c.cont?.arr }}</template>
+              </NuxtLink>
               <span v-else class="text-danger">{{ c.cont?.sku || c.cont?.arr }}</span>
+              <div v-if="c.match === 2" class="match-tip">模糊匹配，请核对型号是否一致</div>
               <br><i class="layui-icon icon-xiugai" :data-id="c.keys" title="修改需求" @click="openEdit(c)">&#xe642;</i>
             </td>
 
-            <!-- 型号信息：品牌 + 分类，都来自 sp_goods（封装字段已去掉） -->
+            <!-- 型号信息：品牌(seller code) + 分类(一级/二级)，灰色前缀紧凑排版 -->
             <td class="v-modelinfo">
               <template v-if="c.isn === 1">
-                品牌：{{ c.list?.brandname || '---' }}<br>
-                分类：{{ c.list?.catename || '---' }}
+                <div class="mi-line"><b>品牌</b>{{ c.list?.brandname || '---' }}</div>
+                <div class="mi-line"><b>分类</b>{{ c.list?.catename || '---' }}</div>
               </template>
               <span v-else>—</span>
             </td>
 
-            <!-- 参数：sp_goods 的 rule（快捷参数） -->
-            <td class="v-rule">{{ c.isn === 1 ? (c.list?.rule || '—') : '—' }}</td>
+            <!-- 参数：sp_goods.attrs 解析出的「名称：值」多行 -->
+            <td class="v-rule">
+              <template v-if="c.isn === 1 && c.list?.attrrows?.length">
+                <div v-for="(line, i) in c.list.attrrows" :key="i">{{ line }}</div>
+              </template>
+              <span v-else>—</span>
+            </td>
 
-            <!-- 数量：固定 1000（示例口径） -->
-            <td class="v-num">1000</td>
+            <!-- 数量：固定 10 件（下单口径） -->
+            <td class="v-num">10</td>
 
-            <!-- 价格：数量 1000 对应的梯度价，后端已按 num=1000 算好 cprice -->
+            <!-- 价格：数量 10 对应的梯度价，后端已按 num=10 算好 cprice -->
             <td class="cprice"><span class="text-warning">￥{{ c.isn === 1 ? c.list?.cprice : '—' }}</span></td>
 
             <!-- 操作：保留更换型号 + 删除 -->
@@ -198,28 +207,35 @@
     <div class="com-diaBg" :style="{ display: reqOpen ? 'block' : 'none' }">
       <div class="reqDia">
         <a class="com-diaClose icon-x iconfont" href="javascript:void(0);" @click="reqOpen = false"><i class="layui-icon">&#x1006;</i></a>
-        <h1>{{ reqMode === 'add' ? '新增物料' : '修改需求' }}</h1>
         <div class="reqDia_body">
           <div class="reqDia_row">
             <label>需求型号/规格<span>*</span></label>
-            <input v-model.trim="reqForm.sku" type="text" placeholder="请输入需求型号或规格参数">
-          </div>
-          <div class="reqDia_row">
-            <label>品牌</label>
-            <input v-model.trim="reqForm.brand" type="text" placeholder="选填，精确匹配时用于限定品牌">
-          </div>
-          <div class="reqDia_row">
-            <label>参数描述</label>
-            <input v-model.trim="reqForm.arr" type="text" placeholder="选填">
-          </div>
-          <div class="reqDia_row">
-            <label>封装</label>
-            <input v-model.trim="reqForm.baozhuang" type="text" placeholder="选填">
+            <input v-model.trim="reqForm.sku" type="text" placeholder="请输入型号或规格">
           </div>
           <div class="reqDia_ft">
             <button type="button" class="reqDia_cancel" @click="reqOpen = false">取消</button>
             <button type="button" class="reqDia_ok" :disabled="reqSaving" @click="saveReq">{{ reqSaving ? '保存中...' : '确定' }}</button>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 底部固定操作栏：全选 / 已选数 / 总价 / 客服二维码 / 一键下单 -->
+    <div class="bomFooterFixed">
+      <label class="bff-all"><input type="checkbox" @change="toggleAll"> 全选</label>
+      <span>已选择 <em class="text-warning">{{ selectedCount }}</em> 个型号</span>
+      <span class="bff-total">总价：<b class="text-danger">￥{{ grandTotal }}</b></span>
+      <a class="bff-cs" href="javascript:" @click="qrOpen = true">联系客服报整单</a>
+      <a class="bff-order" href="javascript:" @click="checkout">一键下单</a>
+    </div>
+
+    <!-- 客服二维码弹窗：点「联系客服报整单」弹出，点遮罩或关闭按钮收起 -->
+    <div class="com-diaBg" :style="{ display: qrOpen ? 'block' : 'none' }" @click.self="qrOpen = false">
+      <div class="qrDia">
+        <a class="com-diaClose icon-x iconfont" href="javascript:void(0);" @click="qrOpen = false"><i class="layui-icon">&#x1006;</i></a>
+        <div class="qrDia_body">
+          <img :src="qrCodeUrl" alt="客服二维码">
+          <p>扫码添加客服，发送整单型号获取报价</p>
         </div>
       </div>
     </div>
@@ -267,6 +283,10 @@ const reqMode = ref<'edit' | 'add'>('edit')
 const reqSaving = ref(false)
 const reqTarget = ref<any>(null)
 const reqForm = reactive({ sku: '', brand: '', arr: '', baozhuang: '' })
+// qrOpen：控制客服二维码弹窗的显示，点「联系客服报整单」时打开
+const qrOpen = ref(false)
+// 客服二维码地址：写成变量供模板动态绑定，避免 Vite 构建时把 /storage 静态路径当模块解析
+const qrCodeUrl = '/storage/local/20260113/7eadfe7f620b7bf5eb80c41221c41e36.png'
 // 新增行用的递增 keys，保证每行 id/复选框 value 唯一
 const nextKey = ref(1)
 
@@ -283,6 +303,32 @@ const filtered = computed(() => {
   })
 })
 
+// diffPrefix：取匹配型号中需求词之前多出的字符（如 10086→710086 的「7」），用于橙色高亮提示甄别
+function diffPrefix(c: any) {
+  // 需求词转字符串去空格，为空则不高亮
+  const req = String(c?.cont?.sku || '').trim()
+  // 匹配到的商品型号转字符串去空格
+  const hit = String(c?.list?.sku || '').trim()
+  // 匹配型号里找不到需求词时返回空，避免误标
+  const idx = hit.indexOf(req)
+  if (!req || idx < 0) return ''
+  // 返回需求词之前多出的前缀
+  return hit.slice(0, idx)
+}
+
+// diffSuffix：取匹配型号中需求词之后多出的字符，用于橙色高亮提示甄别
+function diffSuffix(c: any) {
+  // 需求词转字符串去空格，为空则不高亮
+  const req = String(c?.cont?.sku || '').trim()
+  // 匹配到的商品型号转字符串去空格
+  const hit = String(c?.list?.sku || '').trim()
+  // 匹配型号里找不到需求词时返回空，避免误标
+  const idx = hit.indexOf(req)
+  if (!req || idx < 0) return ''
+  // 返回需求词之后多出的后缀
+  return hit.slice(idx + req.length)
+}
+
 // totalQty：计算该行数量 = 单机用量 × 采购套数（备损列已去掉，不再乘损耗系数）
 function totalQty(c: any) {
   // 单机用量缺失时按 1 兜底，避免整行数量为 0 无法下单
@@ -293,18 +339,20 @@ function totalQty(c: any) {
   return Math.ceil(num * set)
 }
 
-// defaultBuyQty：计算该行默认购买数量，取「总数」与商品起订量(moq)的较大值，避免加购被后端起订量校验拦住
+// defaultBuyQty：默认购买 10 件；起订量(moq)更高时取起订量，避免加购被后端起订量校验拦住
 function defaultBuyQty(c: any) {
   // 商品起订量可能为空，兜底 0
   const moq = Number(c?.list?.moq || 0) || 0
-  // 购买数量至少满足起订量
-  return Math.max(totalQty(c), moq)
+  // 默认 10 件，但不低于起订量
+  return Math.max(10, moq)
 }
 
-// 小计(含税) = 单价(含税) × 购买数量
+// rowSubtotal：小计 = 单价 × 购买数量（价格是 10 件档梯度价，数量默认 10）
 function rowSubtotal(c: any) {
+  // 单价取后端按 10 件算好的 cprice
   const unit = Number(c?.list?.cprice || 0)
-  const n = Number(buyQty[c.keys] ?? totalQty(c))
+  // 购买数量取该行实际值，缺省 10
+  const n = Number(buyQty[c.keys] ?? 10)
   return (unit * n).toFixed(2)
 }
 
@@ -571,6 +619,54 @@ async function addSelected() {
   }
 }
 
+// checkout：把 BOM 勾选商品加入购物车，写入结算 state 后跳订单页显示这些商品
+async function checkout() {
+  // 未登录先跳登录页，登录后回跳当前 BOM
+  if (!loggedIn.value) {
+    await navigateTo('/login?redirect=' + encodeURIComponent(route.fullPath))
+    return
+  }
+  // 没勾选时给提示，避免点了没反应
+  if (!selected.value.length) {
+    toast('请先勾选要下单的型号', 'error')
+    return
+  }
+  try {
+    // 选中的 goods_id 列表，数量固定 10 件
+    const pids = selected.value
+    const nums = pids.map(() => 10)
+    // 调加购接口，返回本次行的 cart_id 与实际单价（按 10 件档算好）
+    const res: any = await apiPost('/api/webBom/addCart', { pid: pids, num: nums })
+    // 刷新购物车角标
+    await refreshCart()
+    // 取出 cart_id 与单价数组，兼容不同返回结构
+    const cartIds: any[] = res?.data?.cart_ids || []
+    const prices: any[] = res?.data?.prices || []
+    // 按订单页期望结构组装 items，字段与 cart.vue 的 checkout 一致
+    const items = pids.map((id, i) => {
+      const c = list.value.find((x) => x?.list?.id === id)
+      return {
+        id: id,
+        rule_id: 0,
+        num: 10,
+        cart_id: Number(cartIds[i]) || 0,
+        pinname: '',
+        title: c?.list?.name || c?.cont?.sku || '',
+        image: c?.list?.imgurl || '',
+        sku: c?.list?.sku || c?.cont?.sku || '',
+        price: Number(prices[i]) || Number(c?.list?.cprice || 0)
+      }
+    })
+    // 写入结算 state：先取再赋值，确保覆盖购物车页可能写过的旧值（useState 带初始值不会覆盖已存在的 state）
+    const checkoutState = useState<any>('checkout', () => null)
+    checkoutState.value = items
+    // 跳确认订单页
+    await navigateTo('/order')
+  } catch (e: any) {
+    toast(e?.message || '加入失败', 'error')
+  }
+}
+
 // exportQuote：点击「导出报价单」把勾选行提交后端生成 xlsx，再用浏览器原生 fetch 下载二进制
 async function exportQuote() {
   // 未登录先登录
@@ -648,6 +744,19 @@ onMounted(() => {
 </script>
 
 <style scoped>
+/* BOM 图片列：铺满 100px 单元格，居中裁切，浅灰底避免白图突兀 */
+.v-img { width: 100px; height: 100px; padding: 0; background: #f7f7f7; }
+.v-img img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }
+.v-img span { display: block; text-align: center; line-height: 100px; color: #999; }
+
+/* 型号信息：灰色前缀 + 紧凑两行 */
+.v-modelinfo { text-align: left; font-size: 12px; line-height: 1.6; word-break: break-all; }
+.mi-line b { color: #999; font-weight: normal; margin-right: 4px; }
+
+/* 参数列：缩小字号、段间留白，避免密集难读 */
+.v-rule { font-size: 12px; line-height: 1.7; word-break: break-all; }
+.v-rule div { margin-bottom: 4px; }
+.v-rule div:last-child { margin-bottom: 0; }
 /* 平板：BOM 明细大表外层横向滚动，弹窗表格同样可滚动 */
 @media (max-width: 980px) {
   .bomLst {
@@ -745,6 +854,17 @@ onMounted(() => {
   margin-left: 2px;
 }
 
+/* 新增物料：作为标签页最后一项，靠右对齐 */
+.bomTabs-add {
+  margin-left: auto;
+  background: #e64545;
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.bomTabs-add:hover { background: #cf3a3a; }
+
 /* 三态配色 */
 .color-green { color: #00c050; }
 .color-red { color: #e64545; }
@@ -761,6 +881,58 @@ onMounted(() => {
   color: #999;
   margin-top: 2px;
 }
+
+/* 底部操作栏：不吸底，固定 1600px 宽居中（窄屏自适应） */
+.bomFooterFixed {
+  position: static;
+  width: 1600px;
+  max-width: 100%;
+  margin: 16px auto 0;
+  min-height: 56px;
+  background: #fff;
+  border-top: 2px solid #e64545;
+  box-shadow: 0 -3px 12px rgba(0,0,0,0.1);
+  padding: 10px 24px;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+.bff-all { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.bff-total { margin-left: auto; font-size: 15px; }
+.bff-cs {
+  color: #0a6fd6;
+  text-decoration: none;
+  border: 1px solid #0a6fd6;
+  border-radius: 4px;
+  padding: 7px 14px;
+}
+.bff-order {
+  background: #e64545;
+  color: #fff;
+  text-decoration: none;
+  border-radius: 4px;
+  padding: 8px 22px;
+  font-weight: 600;
+}
+.bff-order:hover { background: #cf3a3a; }
+
+/* 客服二维码弹窗 */
+.qrDia {
+  position: absolute;
+  left: 50%; top: 50%;
+  width: 320px;
+  margin-left: -160px;
+  margin-top: -140px;
+  background: #fff;
+  border-radius: 8px;
+  box-shadow: 0 12px 48px rgba(0,0,0,0.25);
+  overflow: hidden;
+}
+.qrDia_body { padding: 20px; text-align: center; }
+.qrDia_body img { width: 220px; height: 220px; object-fit: contain; }
+.qrDia_body p { margin: 12px 0 0; color: #666; font-size: 13px; }
 
 /* 底部结算栏 */
 .bomFooter {
@@ -796,26 +968,15 @@ onMounted(() => {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 460px;
-  margin-left: -230px;
-  margin-top: -220px;
+  width: 420px;
+  margin-left: -210px;
+  margin-top: -100px;
   background: #fff;
-  border-radius: 4px;
+  border-radius: 8px;
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
 }
-.reqDia > h1 {
-  background: #f2f2f2;
-  margin: 0;
-  font-size: 15px;
-  font-weight: 700;
-  border-bottom: 1px solid #e5e5e5;
-  height: 46px;
-  line-height: 45px;
-  padding: 0 30px;
-  border-radius: 4px 4px 0 0;
-}
 .reqDia_body {
-  padding: 20px 30px 24px;
+  padding: 26px 28px 28px;
 }
 .reqDia_row {
   display: flex;
@@ -823,25 +984,32 @@ onMounted(() => {
   margin-bottom: 12px;
 }
 .reqDia_row label {
-  width: 80px;
+  width: 96px;
   text-align: right;
   margin: 0 10px 0 0;
   color: #333;
   font-size: 13.5px;
   flex: none;
+  white-space: nowrap;
 }
 .reqDia_row label span {
   color: #e64545;
   margin-left: 2px;
 }
 .reqDia_row input {
-  flex: 1;
+  width: 250px;
+  flex: none;
   height: 34px;
   border: 1px solid #e4e4e4;
   padding: 0 10px;
   font-size: 13.5px;
   box-sizing: border-box;
-  border-radius: 2px;
+  border-radius: 5px;
+}
+.reqDia_row input:focus {
+  outline: none;
+  border-color: #e64545;
+  box-shadow: 0 0 0 3px rgba(230,69,69,0.12);
 }
 .reqDia_ft {
   display: flex;
@@ -854,7 +1022,7 @@ onMounted(() => {
   height: 34px;
   padding: 0 20px;
   border: 0;
-  border-radius: 2px;
+  border-radius: 5px;
   cursor: pointer;
   font-size: 13.5px;
 }
@@ -870,4 +1038,20 @@ onMounted(() => {
   opacity: 0.6;
   cursor: not-allowed;
 }
+/* 弹窗关闭按钮：绝对定位靠右上，加大点击热区与内边距 */
+.reqDia .com-diaClose,
+.qrDia .com-diaClose {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 6px;
+  width: 30px;
+  height: 30px;
+  line-height: 18px;
+  text-align: center;
+  font-size: 18px;
+  cursor: pointer;
+}
+/* 模糊匹配甄别提示 */
+.match-tip { color: #ff8800; font-size: 11px; line-height: 1.4; }
 </style>

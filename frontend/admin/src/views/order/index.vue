@@ -148,12 +148,13 @@
           </template>
         </el-table-column>
         <el-table-column prop="create_time" label="下单时间" width="150" />
-        <el-table-column label="操作" width="180" fixed="right">
+        <el-table-column label="操作" width="260" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row)">详情</el-button>
             <el-button v-if="Number(row.status) === 3 && !isRefunding(row)" link type="warning" @click="openExpress(row)">发货</el-button>
-            <el-button v-if="Number(row.status) === 3 && isRefunding(row)" link type="danger" disabled>待处理售后</el-button>
+            <el-button v-if="isRefunding(row)" link type="danger" @click="openRefundAudit(row)">审核退款</el-button>
             <el-button v-if="[4, 5].includes(Number(row.status))" link type="success" @click="complete(row)">完成</el-button>
+            <el-button v-if="canCancelRefund(row)" link type="danger" @click="cancelRefund(row)">取消订单</el-button>
             <el-button link type="info" @click="openLog(row)">记录</el-button>
             <el-button link type="danger" :disabled="!canDelete(row)" @click="remove(row)">删除</el-button>
           </template>
@@ -205,6 +206,45 @@
               <el-tag type="danger" size="small">已退 {{ refundNum }} 件 / ¥{{ fmtNum(detail.refund.price) }}</el-tag>
             </el-descriptions-item>
           </el-descriptions>
+
+          <div class="d-section-title">运费补差（超重 / 偏远 / 多次发货）</div>
+          <el-table :data="freightAdjusts" border size="small">
+            <el-table-column prop="id" label="ID" width="60" />
+            <el-table-column label="类型" width="70">
+              <template #default="{ row }">{{ Number(row.adjust_type) === 2 ? '退还' : '补收' }}</template>
+            </el-table-column>
+            <el-table-column label="金额" width="90" align="right">
+              <template #default="{ row }">¥{{ fmtNum(row.amount) }}</template>
+            </el-table-column>
+            <el-table-column prop="reason" label="原因" min-width="120" show-overflow-tooltip />
+            <el-table-column label="状态" width="80">
+              <template #default="{ row }">{{ ({ 1: '待处理', 2: '已完成', 3: '已取消' })[Number(row.status)] || row.status }}</template>
+            </el-table-column>
+            <el-table-column prop="pay_order_no" label="补差单号" min-width="150" show-overflow-tooltip />
+            <el-table-column label="操作" width="140">
+              <template #default="{ row }">
+                <el-button v-if="Number(row.status) === 1" link type="primary" @click="finishFreightAdjust(row, 2)">完成</el-button>
+                <el-button v-if="Number(row.status) === 1" link type="danger" @click="finishFreightAdjust(row, 3)">取消</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+          <el-form inline size="small" class="mb">
+            <el-form-item label="补差金额">
+              <el-input-number v-model="adjustForm.amount" :min="0" :precision="2" :controls="false" style="width:110px" />
+            </el-form-item>
+            <el-form-item label="类型">
+              <el-select v-model="adjustForm.adjust_type" style="width:100px">
+                <el-option label="补收" :value="1" />
+                <el-option label="退还" :value="2" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="原因">
+              <el-input v-model="adjustForm.reason" placeholder="超重/偏远/多次发货" style="width:160px" />
+            </el-form-item>
+            <el-form-item>
+              <el-button type="primary" :loading="adjustSaving" @click="createFreightAdjust">新增补差</el-button>
+            </el-form-item>
+          </el-form>
 
           <div class="d-section-title">商品明细</div>
           <el-table :data="detail.info.detail" border size="small">
@@ -270,6 +310,36 @@
         </el-table-column>
         <el-table-column prop="create_time" label="时间" width="150" />
       </el-table>
+    </el-dialog>
+
+    <!-- 退款审核弹窗：直接对用户的退款申请做同意 / 拒绝，不必跳到售后订单页 -->
+    <el-dialog v-model="refundAuditVisible" title="退款审核" width="640px" destroy-on-close>
+      <div v-loading="refundAuditLoading">
+        <el-descriptions v-if="refundAudit" :column="2" border size="small">
+          <el-descriptions-item label="订单号">{{ refundAudit.info?.order_no }}</el-descriptions-item>
+          <el-descriptions-item label="退款单号">{{ refundAudit.refund?.refund_order_no }}</el-descriptions-item>
+          <el-descriptions-item label="退款类型">{{ Number(refundAudit.refund?.refund_type) === 1 ? '仅退款' : '退货退款' }}</el-descriptions-item>
+          <el-descriptions-item label="退款金额">¥{{ fmtNum(refundAudit.refund?.refund_price) }}</el-descriptions-item>
+          <el-descriptions-item label="退款数量">{{ refundAudit.refund?.refund_num }}</el-descriptions-item>
+          <el-descriptions-item label="当前环节">{{ refundAudit.refund?.step_txt }}</el-descriptions-item>
+          <el-descriptions-item label="申请原因" :span="2">{{ refundAudit.refund?.apply_refund_reason }}</el-descriptions-item>
+          <el-descriptions-item label="备注" :span="2">{{ refundAudit.refund?.remark || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="退款凭证" :span="2">
+            <template v-if="refundAudit.imgJson?.length">
+              <el-image v-for="(u, i) in refundAudit.imgJson" :key="i" :src="u" style="width:72px;height:72px;margin:2px" fit="cover"
+                :preview-src-list="refundAudit.imgJson" preview-teleported />
+            </template>
+            <span v-else style="color:#909399">无</span>
+          </el-descriptions-item>
+        </el-descriptions>
+      </div>
+      <template #footer>
+        <el-button @click="refundAuditVisible = false">取消</el-button>
+        <el-button type="danger" :loading="refundAuditSaving" @click="rejectRefundAudit">拒绝退款</el-button>
+        <el-button type="primary" :loading="refundAuditSaving" @click="approveRefundAudit">
+          {{ refundAudit?.refund?.refund_type == 2 && Number(refundAudit?.refund?.step) === 2 ? '同意退货' : '同意退款' }}
+        </el-button>
+      </template>
     </el-dialog>
   </div>
 </template>
@@ -351,6 +421,10 @@ const filtersSeller = computed({
 const detailVisible = ref(false)
 const detailLoading = ref(false)
 const detail = ref(null)
+// 运费补差（超重/偏远/多次发货）：列表、新增表单与保存状态
+const freightAdjusts = ref([])
+const adjustSaving = ref(false)
+const adjustForm = reactive({ amount: 0, adjust_type: 1, reason: '' })
 // addr：收货地址，接口可能不返回，兜底空对象避免模板取值报错
 const addr = computed(() => detail.value?.info?.address || {})
 // refundNum：详情里的已退件数
@@ -368,6 +442,13 @@ const expressForm = reactive({ type: 1, delivery_code: '', delivery_name: '', de
 // 状态记录弹窗
 const logVisible = ref(false)
 const logList = ref([])
+
+// 退款审核弹窗：openRefundAudit 打开并加载退款详情，approve/reject 提交审核结果
+const refundAuditVisible = ref(false)
+const refundAuditLoading = ref(false)
+const refundAuditSaving = ref(false)
+const refundAudit = ref(null)
+const refundAuditRow = ref(null)
 
 // kpiCards：顶部四张卡；value 取自 summary，未加载时显示 '-'
 const kpiCards = computed(() => {
@@ -641,6 +722,127 @@ function canDelete(row) {
   return !isRefunding(row)
 }
 
+// canCancelRefund：是否显示「取消订单」按钮——已支付且仍处于待发货/待收货/部分发货，且没有退款在途
+function canCancelRefund(row) {
+  // 只有已支付的订单才能原路退款
+  if (row.pay_status !== '已支付') return false
+  // 只允许待发货(3) / 待收货(4) / 部分发货(5) 阶段取消
+  if (![3, 4, 5].includes(Number(row.status))) return false
+  // 有进行中退款 / 退款审批中的订单交给退款管理处理，避免重复退款
+  if (isRefunding(row) || Number(row.refund_status) === 2) return false
+  return true
+}
+
+// cancelRefund：后台取消已支付订单并原路退款（复用整单退款流程）
+async function cancelRefund(row) {
+  try {
+    await ElMessageBox.confirm(
+      `确认取消订单 ${row.order_no} 并原路退还实付金额 ¥${fmtNum(row.pay_price)}？取消后订单将关闭并恢复库存，操作不可撤销。`,
+      '取消订单并退款',
+      { type: 'warning', confirmButtonText: '确认取消并退款', cancelButtonText: '再想想' }
+    )
+  } catch (e) { return }
+  try {
+    await request.post('/admin/order/cancel', { order_id: row.id, reason: '后台取消订单退款' })
+    ElMessage.success('已取消订单并发起退款')
+    refreshAll()
+  } catch (e) { /* 失败提示已统一处理 */ }
+}
+
+// openRefundAudit：打开退款审核弹窗并按订单 id + 退款单 id 加载用户申请详情
+async function openRefundAudit(row) {
+  // 记住当前订单行，提交审核时要用订单 id 与退款单 id
+  refundAuditRow.value = row
+  // 先清空旧详情，避免切换订单时短暂显示上一单的信息
+  refundAudit.value = null
+  // 打开弹窗并进入加载态
+  refundAuditVisible.value = true
+  refundAuditLoading.value = true
+  try {
+    // 后端 detail 接口需要订单 id（id）与退款单 id（refund）两个参数
+    const res = await request.get('/admin/refund/detail', { params: { id: row.id, refund: row.refund_id } })
+    // 接口返回 { code, data: { info, refund, imgJson } }，request 已解包 data
+    refundAudit.value = res?.refund ? res : null
+  } catch (e) {
+    // 加载失败时关闭弹窗，request 已统一提示错误
+    refundAuditVisible.value = false
+  } finally {
+    // 无论成功与否都结束加载态
+    refundAuditLoading.value = false
+  }
+}
+
+// approveRefundAudit：同意退款；退货退款的「平台确认」环节先走 checkRefundGoods，其余走 checkRefundMoney
+async function approveRefundAudit() {
+  // 取当前审核的退款单 id
+  const refundId = refundAuditRow.value?.refund_id
+  // 取退款类型与当前环节，决定调用哪个审核接口
+  const r = refundAudit.value?.refund || {}
+  if (!refundId) return
+  // 二次确认，避免误点直接把钱退出去
+  try {
+    // 按环节给出不同确认文案
+    await ElMessageBox.confirm(
+      `确认${Number(r.refund_type) === 2 && Number(r.step) === 2 ? '同意退货' : '同意退款'} ${refundAuditRow.value.order_no}，退款 ¥${fmtNum(r.refund_price)}？`,
+      '退款审核', { type: 'warning', confirmButtonText: '确认同意', cancelButtonText: '再想想' }
+    )
+  } catch (e) { return }
+  // 进入提交态，防重复点击
+  refundAuditSaving.value = true
+  try {
+    // 退货退款且处于「平台确认」环节：先同意退货，等用户寄回后再审退款金额
+    if (Number(r.refund_type) === 2 && Number(r.step) === 2) {
+      await request.post('/admin/refund/checkRefundGoods', { id: refundId, status: 1 })
+      ElMessage.success('已同意退货，等待用户寄回')
+    } else {
+      // 仅退款或退货退款的「平台审核」环节：直接同意并执行原路退款
+      await request.post('/admin/refund/checkRefundMoney', { id: refundId, status: 1 })
+      ElMessage.success('已同意退款')
+    }
+    // 关闭弹窗并刷新列表与统计
+    refundAuditVisible.value = false
+    refreshAll()
+  } catch (e) { /* 失败提示已统一处理 */ } finally {
+    // 结束提交态
+    refundAuditSaving.value = false
+  }
+}
+
+// rejectRefundAudit：拒绝用户退款申请，需填写拒绝原因
+async function rejectRefundAudit() {
+  // 让运营填写拒绝原因，后端要求非空
+  let reason = ''
+  try {
+    // 用 ElMessageBox.prompt 收集拒绝原因
+    const input = await ElMessageBox.prompt('请输入拒绝原因（将展示给用户）', '拒绝退款', {
+      confirmButtonText: '确认拒绝', cancelButtonText: '取消', inputPlaceholder: '如：商品已发货且无质量问题'
+    })
+    // 读取用户输入并去掉首尾空格
+    reason = (input.value || '').trim()
+    // 原因为空时提示并中止
+    if (!reason) {
+      ElMessage.warning('请填写拒绝原因')
+      return
+    }
+  } catch (e) { return }
+  // 进入提交态，防重复点击
+  refundAuditSaving.value = true
+  try {
+    // 调用退款审核接口，status=0 表示拒绝，refund_reason 为拒绝原因
+    await request.post('/admin/refund/checkRefundMoney', {
+      id: refundAuditRow.value?.refund_id, status: 0, refund_reason: reason
+    })
+    // 提示结果并关闭弹窗
+    ElMessage.success('已拒绝退款')
+    refundAuditVisible.value = false
+    // 刷新列表与统计
+    refreshAll()
+  } catch (e) { /* 失败提示已统一处理 */ } finally {
+    // 结束提交态
+    refundAuditSaving.value = false
+  }
+}
+
 // payStatusTag：支付状态对应的标签颜色（后端返回中文文本，按文本反查）
 function payStatusTag(s) {
   const textMap = { '待支付': 'info', '已支付': 'success', '已退款': 'danger', '部分退款': 'warning', '部分支付': 'info', '支付异常': 'danger' }
@@ -666,11 +868,52 @@ async function openDetail(row) {
   try {
     const res = await request.get('/admin/order/detail', { params: { id: row.id } })
     detail.value = res
+    await loadFreightAdjusts(row.id)
   } catch (e) {
     detailVisible.value = false
   } finally {
     detailLoading.value = false
   }
+}
+
+// loadFreightAdjusts：加载当前订单的运费补差记录
+async function loadFreightAdjusts(orderId) {
+  try {
+    const d = await request.get('/admin/order/adjustFreightList', { params: { order_id: orderId } })
+    freightAdjusts.value = Array.isArray(d) ? d : (d?.list || [])
+  } catch {
+    freightAdjusts.value = []
+  }
+}
+
+// createFreightAdjust：为当前订单新增一笔补差记录（补收/退还）
+async function createFreightAdjust() {
+  if (!detail.value?.info?.id) return
+  if (!Number(adjustForm.amount)) {
+    ElMessage.warning('请填写补差金额')
+    return
+  }
+  adjustSaving.value = true
+  try {
+    await request.post('/admin/order/adjustFreightCreate', {
+      order_id: detail.value.info.id,
+      adjust_type: adjustForm.adjust_type,
+      amount: adjustForm.amount,
+      reason: adjustForm.reason
+    })
+    ElMessage.success('已新增补差记录')
+    adjustForm.amount = 0
+    adjustForm.reason = ''
+    await loadFreightAdjusts(detail.value.info.id)
+  } finally {
+    adjustSaving.value = false
+  }
+}
+
+// finishFreightAdjust：运营确认补差完成或取消
+async function finishFreightAdjust(row, status) {
+  await request.post('/admin/order/adjustFreightFinish', { id: row.id, status })
+  await loadFreightAdjusts(detail.value?.info?.id)
 }
 
 // openExpress：打开发货弹窗（单条），并拉取快递公司列表

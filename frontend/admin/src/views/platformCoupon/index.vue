@@ -60,6 +60,23 @@
             <el-option label="折扣" :value="2" />
           </el-select>
         </el-form-item>
+        <el-form-item label="运费券">
+          <el-switch v-model="form.is_freight" :active-value="1" :inactive-value="0" active-text="仅抵扣运费" />
+          <div class="hint">运费券由平台承担，不进入商户结算；仅能抵扣本单运费，不找零</div>
+        </el-form-item>
+        <el-form-item v-if="form.is_freight == 1" label="运费券最高抵扣(元)">
+          <el-input-number v-model="form.max_freight_discount" :controls="false" :precision="2" :min="0" style="width:100%" />
+          <div class="hint">0 = 按面额，不封顶</div>
+        </el-form-item>
+        <el-form-item v-if="form.is_freight == 1" label="限定快递">
+          <el-select v-model="form.freight_carrier" style="width:100%">
+            <el-option label="不限快递" value="" />
+            <el-option label="默认快递" value="default" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="form.is_freight == 1" label="单笔最多张数">
+          <el-input-number v-model="form.freight_max_num" :controls="false" :precision="0" :min="1" style="width:100%" />
+        </el-form-item>
         <el-form-item v-if="form.type == 1" label="面额(元)" prop="amount">
           <el-input-number v-model="form.amount" :controls="false" :precision="2" :min="0" style="width:100%" />
         </el-form-item>
@@ -139,6 +156,10 @@ import request from '@/utils/request'
 const fields = [
   { key: 'name', label: '券名', type: 'text', required: true },
   { key: 'type', label: '类型', type: 'select', required: true, default: 1 },
+  { key: 'is_freight', label: '运费券', type: 'number', default: 0 },
+  { key: 'max_freight_discount', label: '运费券最高抵扣', type: 'number', default: 0 },
+  { key: 'freight_carrier', label: '限定快递', type: 'text', default: '' },
+  { key: 'freight_max_num', label: '单笔最多张数', type: 'number', default: 1 },
   { key: 'amount', label: '面额', type: 'number', default: 0 },
   { key: 'discount', label: '折扣', type: 'number', default: 0 },
   { key: 'max_discount_amount', label: '优惠封顶', type: 'number', default: 0 },

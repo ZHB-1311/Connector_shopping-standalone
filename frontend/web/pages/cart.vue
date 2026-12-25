@@ -86,7 +86,7 @@
             </div>
 
             <div class="ct-card__total">
-              <span class="ct-total num" :class="{ 'ct-total--info': cartType !== 1 }">¥{{ cartType === 1 ? money(Number(c.price) * c.goods_num) : money1(Number(c.price) * c.goods_num) }}</span>
+              <span class="ct-total num" :class="{ 'ct-total--info': cartType !== 1 }">¥{{ cartType === 1 ? money(roundPrice(c.price) * c.goods_num) : money1(roundPrice(c.price) * c.goods_num) }}</span>
             </div>
 
             <button class="ct-card__del" type="button" title="删除" @click="remove(c)">
@@ -349,9 +349,15 @@ function money1(n: any) {
   return v.toFixed(1)
 }
 
+// roundPrice：把单价四舍五入到 2 位再转成数字，让参与运算的单价与界面显示一致
+function roundPrice(v: any): number {
+  // money 返回 toFixed(2) 字符串，再转回数字才能用于乘法
+  return Number(money(v))
+}
+
 const selectedTotal = computed(() => {
-  // 先累加勾选行的单价×数量
-  const sum = selectedRows.value.reduce((s: number, c: any) => s + Number(c.price) * Number(c.goods_num || 0), 0)
+  // 逐行累加时先把单价舍入到 2 位，跟卡片上显示的单价口径一致
+  const sum = selectedRows.value.reduce((s: number, c: any) => s + roundPrice(c.price) * Number(c.goods_num || 0), 0)
   // 信息单按一位小数，普通购物车仍按两位
   return cartType.value === 1 ? money(sum) : money1(sum)
 })
@@ -531,7 +537,8 @@ async function checkout() {
     title: c.title,
     image: c.images,
     sku: c.sku,
-    price: c.price
+    // 把舍入后的单价传给结算页，保证购物车与订单页显示口径一致
+    price: roundPrice(c.price)
   }))
   if (!items.length) return
   checkoutState.value = items

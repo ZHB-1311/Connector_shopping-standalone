@@ -46,6 +46,7 @@ export function useCrudPage(config) {
     searchKey = 'name',
     formFields = [],
     omitOnEdit = [],   // 编辑时不提交的字段 key（如 password）
+    extraParams = {},  // 列表请求固定附加参数（如只查运费券 is_freight=1）
     autoLoad = true
   } = config
   const omitOnEditSet = new Set(omitOnEdit)
@@ -91,7 +92,7 @@ export function useCrudPage(config) {
     if (!listUrl) return
     loading.value = true
     try {
-      const body = { page: page.value, limit: pageSize.value }
+      const body = { page: page.value, limit: pageSize.value, ...extraParams }
       if (keyword.value) body[searchKey] = keyword.value
       const res = listMethod === 'get'
         ? await request.get(listUrl, { params: body })

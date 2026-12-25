@@ -53,7 +53,7 @@ class UserSearchService
 
     // record：把一次搜索写入 sp_user_search；同词已存在（uk_word 唯一索引命中）则搜索次数 num+1，
     // 并把用户ID/时间/有无结果/数据类型刷新为本次（即行上展示的是最近一次搜索），新词才插新行；
-    // PC/移动端各搜索入口调用，$hasResult=1有结果/0无结果，$dataType=1商品数据/2商户数据；
+    // PC/移动端 各搜索入口调用，$hasResult=1有结果/0无结果，$dataType=1商品数据/2商户数据；
     // 写失败只记日志，绝不影响搜索接口
     public static function record($word, int $hasResult = 0, $userId = null, int $dataType = 1): void
     {
@@ -63,13 +63,13 @@ class UserSearchService
         if ($word === '') {
             return;
         }
+        // 数据类型只认 1/2，非法值一律按商品数据（1）处理
+        $dataType = $dataType === 2 ? 2 : 1;
         try {
             // 本次搜索时间：合并模式下它代表「最近一次搜索时间」
             $now = date('Y-m-d H:i:s');
             // 用户 id：显式传入时优先，否则从 JWT/session 里取，未登录为 0
             $uid = (int)($userId ?? self::currentUserId());
-            // 数据类型只认 1/2，非法值一律按商品数据（1）处理
-            $dataType = $dataType === 2 ? 2 : 1;
             // 新词插入 num=1；同词已存在则 num 累加，并刷新最近一次的用户/结果/时间/数据类型
             \think\facade\Db::execute(
                 'INSERT INTO `sp_user_search` (`word`, `user_id`, `has_result`, `num`, `data_type`, `create_time`) VALUES (?, ?, ?, 1, ?, ?) '

@@ -11,7 +11,6 @@
 namespace app\command;
 
 use app\common\model\order\Order;
-use app\common\model\seller\SellerPreSettle;
 use app\common\model\user\User;
 use app\common\service\UserOrderService;
 use think\console\Command;
@@ -41,35 +40,24 @@ class AutoReceive extends Command
         $userModel = new User();
         $userOrderService = new UserOrderService();
 
-        $settleData = [];
+        // 注意：doReceived() 会触发 AfterReceiptOrder，由 EventSubscribe 写入待结算；
+        // 这里不再重复 insertAll，避免同一订单冻结金额被记两次。
         for ($i = 0; $i < $pageSize; $i++) {
             $offset = ($page - 1) * $limit;
 
-            $orderList = $orderModel->field('id,user_id,delivery_time,seller_id,settle_amount,pay_price')
+            $orderList = $orderModel->field('id,user_id,delivery_time,seller_id,settle_amount,pay_price,pay_postage')
                 ->where('status', 4)->limit($offset, $limit)->select()->toArray();
             foreach ($orderList as $vo) {
 
                 $overTime = date('Y-m-d H:i:s', strtotime($vo['delivery_time']) + $autoReceiveDay * 86400);
                 if ($overTime < now()) {
                     $userInfo = $userModel->findOne(['id' => $vo['user_id']], 'nickname')['data'];
+                    // doReceived() 内部触发 AfterReceiptOrder，待结算由 EventSubscribe 写入
                     $userOrderService->doReceived($vo['id'], $vo['user_id'], $userInfo['nickname']);
                 }
-
-                $settleData = [
-                    'seller_id' => $vo['seller_id'],
-                    'order_id' => $vo['id'],
-                    'amount' => round($vo['settle_amount'] + $vo['pay_price'], 2),
-                    'settle_time' => date('Y-m-d H:i:s', time() + 7 * 86400),
-                    'create_time' => now(),
-                ];
             }
 
             $page += 1;
-        }
-
-        // 写入待计算记录
-        if (!empty($settleData)) {
-            (new SellerPreSettle())->insertAll($settleData);
         }
     }
 }

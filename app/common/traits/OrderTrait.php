@@ -23,6 +23,7 @@ use app\common\model\user\User;
 use app\common\model\user\UserAddress;
 use app\common\model\user\UserSellerRelation;
 use app\common\service\OrderService;
+use app\common\service\FreightService;
 use strategy\stock\StockProvider;
 use think\db\exception\DataNotFoundException;
 use think\db\exception\DbException;
@@ -146,9 +147,13 @@ trait OrderTrait
                     // 商品的规格
 
 
-                    $this->formatGoodsDataType($vo, $sellerId, $sellerPostage, $labels, $ruleId,
+                    // 接住库存不足等错误，避免被吞掉后生成 0 元畸形试算
+                    $res = $this->formatGoodsDataType($vo, $sellerId, $sellerPostage, $labels, $ruleId,
                         $ruleModel, $num, $totalAmount, $totalRealPay, $seller2GoodsRuleInfo, $goods2Price,
                         $seller2originalAmount, $seller2OrderAmount, $sellerGoodsOrder);
+                    if (is_array($res) && ($res['code'] ?? 0) != 0) {
+                        return $res;
+                    }
 
                 }
             }
@@ -156,35 +161,43 @@ trait OrderTrait
             // 获取付费会员的信息
             $hasVip = 2;
 
-            // 按照商户计算邮费
+            // 统一运费计算（FreightService）：先按商户生成包裹输入，待商品折扣算完后再按
+            // “商品折后应付”判断满额包邮；这里只做输入与结构初始化。
+            $freightParcels = [];
+            $vipFreeMap = [];
             foreach ($sellerPostage as $sellerId => $vo) {
                 $sellerGoodsOrder[$sellerId]['postage_way'] = 1; // 先写死邮寄
+                $sellerGoodsOrder[$sellerId]['postage_fee'] = 0;
+                $sellerGoodsOrder[$sellerId]['postage_original'] = 0;
+                $sellerGoodsOrder[$sellerId]['freight_discount'] = 0;
+                $sellerGoodsOrder[$sellerId]['platform_freight_subsidy'] = 0;
+                $sellerGoodsOrder[$sellerId]['free_reason'] = null;
+                $sellerGoodsOrder[$sellerId]['freight_snapshot'] = [];
 
-                $postage = 0;
-                // 实体商品才计算邮费
+                // 付费会员包邮：沿用原逻辑，先算出标记
+                $vipFree = false;
                 if ($vo['goods_type'] == 1) {
-                    $hasDeal = false;
-                    // 开启了付费会员查看该会员是否包邮
                     $vipPostageRes = event('VipConfig', ['user_id' => $userId])[0]['data'];
-
                     $hasVip = $vipPostageRes['hasVip'];
-                    if ($vipPostageRes['hasVip'] == 1 && $vipPostageRes['freePostage'] == 1) { // 会员包邮
-                        $hasDeal = true;
+                    if ($vipPostageRes['hasVip'] == 1 && $vipPostageRes['freePostage'] == 1) {
+                        $vipFree = true;
                     }
-
-                    if (!$hasDeal) {
-                        // 开始计算邮价
-                        $postage = $this->getPostageByTpl([$vo], $param['address_id']);
-                    }
-
-                    if ($postage < 0) {
-
-                        return dataReturn(-3, "系统异常");
-                    }
-
                 }
+                $vipFreeMap[$sellerId] = $vipFree;
 
-                $sellerGoodsOrder[$sellerId]['postage_fee'] = $postage;
+                $freightParcels[$sellerId] = [
+                    'goods_type' => $vo['goods_type'],
+                    'items' => [[
+                        'freight' => $vo['freight'],
+                        'postage' => $vo['postage'],
+                        'shipping_tpl_id' => $vo['shipping_tpl_id'],
+                        'num' => $vo['num'],
+                        'weight' => $vo['weight'],
+                        'volume' => $vo['volume'],
+                    ]],
+                    'goods_base_amount' => 0,
+                    'vip_free' => $vipFree,
+                ];
 
                 // 初始化
                 $sellerGoodsOrder[$sellerId]['integral_discount'] = 0;
@@ -290,13 +303,15 @@ trait OrderTrait
                     $totalAmount = array_sum($seller2OrderAmount);
 
                     foreach ($sellerGoodsOrder as $sellerId => $vo) {
-                        $percent = $seller2OrderAmount[$sellerId] / $totalAmount;
+                        // 订单金额为 0 时无法按占比分摊，直接记 0，避免除零异常
+                        $percent = $totalAmount > 0 ? $seller2OrderAmount[$sellerId] / $totalAmount : 0;
                         $amount = $percent * $platformCouponDisCountInfo['discount'];
                         $sellerGoodsOrder[$sellerId]['platform_coupon_amount'] = $amount;
                         $seller2OrderAmount[$sellerId] = $seller2OrderAmount[$sellerId] - $amount; // 减去平台优惠券金额
                     }
 
-                    $totalRealPay = $totalRealPay - $platformCouponDisCountInfo['discount'];
+                    // 实付金额最低为 0，避免优惠大于订单金额出现负数
+                    $totalRealPay = max(0, $totalRealPay - $platformCouponDisCountInfo['discount']);
                 } else {
                     $platformCouponDisCountInfo = $platformCouponDisCountInfo['data'];
                 }
@@ -318,7 +333,8 @@ trait OrderTrait
                     // 计算各商户的占比
                     foreach ($sellerGoodsOrder as $sellerId => $vo) {
                         $sellerOrderPrice = $seller2OrderAmount[$sellerId];
-                        $integralDiscount = ($sellerOrderPrice / $totalRealPay) * $totalIntegralDiscount;
+                        // 实付为 0 时无法按占比分摊积分抵扣，直接记 0，避免除零异常
+                        $integralDiscount = $totalRealPay > 0 ? ($sellerOrderPrice / $totalRealPay) * $totalIntegralDiscount : 0;
 
                         $sellerGoodsOrder[$sellerId]['integral_discount'] = $integralDiscount;
                         $seller2OrderAmount[$sellerId] = $seller2OrderAmount[$sellerId] - $integralDiscount;
@@ -332,11 +348,84 @@ trait OrderTrait
             $platformTotalDiscount = 0;
             foreach ($sellerGoodsOrder as $sellerId => $vo) {
                 $sellerGoodsOrder[$sellerId]['total_amount'] = $seller2originalAmount[$sellerId];
+                $seller2OrderAmount[$sellerId] = max(0, $seller2OrderAmount[$sellerId]);
+                $freightParcels[$sellerId]['goods_base_amount'] = round($seller2OrderAmount[$sellerId], 2);
                 $sellerGoodsOrder[$sellerId]['real_pay'] = $seller2OrderAmount[$sellerId] ;
                 $totalRealPay = $totalRealPay  ;
                 $totalPostage = $totalPostage ;
 
                 $platformTotalDiscount += $vo['platform_coupon_amount'] ?? 0;
+            }
+
+            // 统一算运费（此时 goods_base_amount 已是商品折后应付）
+            $freightRes = (new FreightService())->calcAll($freightParcels, intval($param['address_id'] ?? 0));
+            if ($freightRes['code'] != 0) {
+                return dataReturn($freightRes['code'], $freightRes['msg']);
+            }
+            // 运费口径统一为按所选地址查配送区价格表：整单一笔运费挂到首个商户，其余商户为 0
+            $addressPostage = (new FreightService())->calcByAddress(intval($param['address_id'] ?? 0));
+            $firstFeeSeller = null;
+            foreach ($freightRes['data'] as $sellerId => $fr0) {
+                $firstFeeSeller = $sellerId;
+                break;
+            }
+            foreach ($freightRes['data'] as $sellerId => &$frFee) {
+                $frFee['postage_original'] = $sellerId === $firstFeeSeller ? $addressPostage : 0;
+                $frFee['postage_fee'] = $sellerId === $firstFeeSeller ? $addressPostage : 0;
+                $frFee['freight_discount'] = 0;
+                $frFee['platform_freight_subsidy'] = 0;
+                $frFee['free_reason'] = null;
+            }
+            unset($frFee);
+            // 运费券：只抵扣运费，平台承担；按 freight_coupon 券码找用户生效中的券
+            $freightCouponCode = trim((string)($param['freight_coupon'] ?? ''));
+            $freightCoupon = '';
+            $freightCouponDiscount = 0.0;
+            $freightCouponCoupon = $freightCouponCode !== ''
+                ? \app\common\service\FreightCouponCodeService::findCoupon($freightCouponCode, $userId)
+                : null;
+            foreach ($freightRes['data'] as $sellerId => $fr) {
+                // 整单只有一张运费券：按各商户实收运费占比分摊抵扣，不超过本商户运费
+                if (!empty($freightCouponCoupon)) {
+                    $totalFeeAll = 0.0;
+                    foreach ($freightRes['data'] as $f) {
+                        $totalFeeAll += (float)($f['postage_fee'] ?? 0);
+                    }
+                    if ($totalFeeAll > 0) {
+                        $goodsBase = 0.0;
+                        foreach ($freightParcels as $p) {
+                            $goodsBase += (float)($p['goods_base_amount'] ?? 0);
+                        }
+                        $one = \app\common\service\FreightCouponService::discount(
+                            $freightCouponCoupon,
+                            $goodsBase,
+                            $totalFeeAll
+                        );
+                        if ($one['code'] != 0) {
+                            $freightCouponCode = '';
+                        } else {
+                            $share = round($one['data']['discount'] * ((float)$fr['postage_fee'] / $totalFeeAll), 2);
+                            $share = min($share, (float)$fr['postage_fee']);
+                            $fr['freight_discount'] = round((float)($fr['freight_discount'] ?? 0) + $share, 2);
+                            $fr['postage_fee'] = round((float)$fr['postage_fee'] - $share, 2);
+                            $fr['freight_snapshot']['coupon'] = [
+                                'code' => $freightCouponCode,
+                                'discount' => $share,
+                            ];
+                            $freightCoupon = $freightCouponCode;
+                            $freightCouponDiscount += $share;
+                        }
+                    }
+                }
+                $sellerGoodsOrder[$sellerId]['postage_original'] = $fr['postage_original'];
+                $sellerGoodsOrder[$sellerId]['postage_fee'] = $fr['postage_fee'];
+                $sellerGoodsOrder[$sellerId]['freight_discount'] = $fr['freight_discount'];
+                $sellerGoodsOrder[$sellerId]['platform_freight_subsidy'] = $fr['platform_freight_subsidy'];
+                $sellerGoodsOrder[$sellerId]['free_reason'] = $fr['free_reason'];
+                $sellerGoodsOrder[$sellerId]['freight_snapshot'] = $fr['freight_snapshot'];
+                $sellerGoodsOrder[$sellerId]['real_pay'] += $fr['postage_fee'];
+                $totalRealPay += $fr['postage_fee'];
+                $totalPostage += $fr['postage_fee'];
             }
 
             // 对金额进行格式化
@@ -351,6 +440,12 @@ trait OrderTrait
                 $sellerGoodsOrder[$sellerId]['total_amount'] = round($vo['total_amount'], 2);
             }
 
+
+            // 结算页可选运费券（与平台优惠券可叠加，无条件返回；门槛按商品折后应付过滤）
+            $freightCouponList = \app\common\service\FreightCouponCodeService::listForCheckout(
+                $userId,
+                array_sum(array_column($sellerGoodsOrder, 'goods_base_amount'))
+            );
 
             $trialParam = [
                 'order_list' => array_values($sellerGoodsOrder), // 订单商品明细
@@ -372,7 +467,11 @@ trait OrderTrait
                 'goods_type' => $goodsType, // 商品类型
                 'goodsId2Info' => ($type == 1) ? [] : $goodsId2Info,
                 'total_num' => $totalNum, // 累计数量
-                'total_postage' => round($totalPostage, 2) // 累计邮费
+                'total_postage' => round($totalPostage, 2), // 累计邮费
+                'address_postage' => (new FreightService())->calcByAddress(intval($param['address_id'] ?? 0)), // 按所选地址查配送区价格
+                'freight_coupon_list' => $freightCouponList,
+                'freight_coupon_code' => $freightCoupon,
+                'freight_coupon_discount' => round($freightCouponDiscount, 2)
             ];
 
             return dataReturn(0, 'success', $trialParam);
@@ -465,11 +564,12 @@ trait OrderTrait
                     'pay_order_no' => $originalPayOrderNo,
                     'user_id' => $userId,
                     'total_num' => $sellerOrder['total_num'],
-                    //  'postage' => $sellerOrder['postage_fee'],
+                    'postage' => $sellerOrder['postage_fee'],
                     'order_price' => $sellerOrder['total_amount'],
                     'pay_way' => $payType[$param['pay_way']],
                     'pay_price' => $sellerOrder['real_pay'],
-                    //      'pay_postage' => $sellerOrder['postage_fee'],
+                    'pay_postage' => $sellerOrder['postage_fee'],
+                    'freight_snapshot' => json_encode($sellerOrder['freight_snapshot'] ?? [], JSON_UNESCAPED_UNICODE),
                     'vip_discount' => $vipDiscount, // vip折扣
                     'integral_discount' => $sellerOrder['integral_discount'] ?? 0, // 积分抵扣
                     'coupon_amount' => $sellerOrder['coupon_discount'], // 优惠券金额
@@ -576,6 +676,15 @@ trait OrderTrait
             if ($calcParam['platform_coupon_discount'] > 0) {
                 event('PlatformCouponUsed', [
                     'coupon' => $calcParam['platform_coupon_code'],
+                    'user_id' => $userId,
+                    'order_id' => $originalId
+                ]);
+            }
+
+            // 运费券核销：走独立事件，只记录领取日志与使用次数，不参与商品券结算
+            if (!empty($calcParam['freight_coupon_code']) && (float)$calcParam['freight_coupon_discount'] > 0) {
+                event('FreightCouponUsed', [
+                    'coupon' => $calcParam['freight_coupon_code'],
                     'user_id' => $userId,
                     'order_id' => $originalId
                 ]);
@@ -736,18 +845,26 @@ trait OrderTrait
                             // 商品的规格
                             $ruleId = $goodsId2Rule[$vo['id']][$ruleId];
 
-                            $this->formatGoodsData($vo, $sellerId, $sellerPostage, $labels, $ruleId,
+                            // 接住库存不足/清仓停售等错误，避免被吞掉后生成 0 元畸形试算
+                            $res = $this->formatGoodsData($vo, $sellerId, $sellerPostage, $labels, $ruleId,
                                 $ruleModel, $num, $totalAmount, $totalRealPay, $seller2GoodsRuleInfo, $goods2Price,
                                 $seller2originalAmount, $seller2OrderAmount, $sellerGoodsOrder);
+                            if (is_array($res) && ($res['code'] ?? 0) != 0) {
+                                return $res;
+                            }
                         }
                     } else {
                         $num = array_values($goodsId2Num[$vo['id']])[0];
                         // 商品的规格
                         $ruleId = array_values($goodsId2Rule[$vo['id']])[0];
 
-                        $this->formatGoodsData($vo, $sellerId, $sellerPostage, $labels, $ruleId,
+                        // 接住库存不足/清仓停售等错误，避免被吞掉后生成 0 元畸形试算
+                        $res = $this->formatGoodsData($vo, $sellerId, $sellerPostage, $labels, $ruleId,
                             $ruleModel, $num, $totalAmount, $totalRealPay, $seller2GoodsRuleInfo, $goods2Price,
                             $seller2originalAmount, $seller2OrderAmount, $sellerGoodsOrder);
+                        if (is_array($res) && ($res['code'] ?? 0) != 0) {
+                            return $res;
+                        }
                     }
                 }
             }
@@ -755,35 +872,43 @@ trait OrderTrait
             // 获取付费会员的信息
             $hasVip = 2;
 
-            // 按照商户计算邮费
+            // 统一运费计算（FreightService）：先按商户生成包裹输入，待商品折扣算完后再按
+            // “商品折后应付”判断满额包邮；这里只做输入与结构初始化。
+            $freightParcels = [];
+            $vipFreeMap = [];
             foreach ($sellerPostage as $sellerId => $vo) {
                 $sellerGoodsOrder[$sellerId]['postage_way'] = 1; // 先写死邮寄
+                $sellerGoodsOrder[$sellerId]['postage_fee'] = 0;
+                $sellerGoodsOrder[$sellerId]['postage_original'] = 0;
+                $sellerGoodsOrder[$sellerId]['freight_discount'] = 0;
+                $sellerGoodsOrder[$sellerId]['platform_freight_subsidy'] = 0;
+                $sellerGoodsOrder[$sellerId]['free_reason'] = null;
+                $sellerGoodsOrder[$sellerId]['freight_snapshot'] = [];
 
-                $postage = 0;
-                // 实体商品才计算邮费
+                // 付费会员包邮：沿用原逻辑，先算出标记
+                $vipFree = false;
                 if ($vo['goods_type'] == 1) {
-                    $hasDeal = false;
-                    // 开启了付费会员查看该会员是否包邮
                     $vipPostageRes = event('VipConfig', ['user_id' => $userId])[0]['data'];
-
                     $hasVip = $vipPostageRes['hasVip'];
-                    if ($vipPostageRes['hasVip'] == 1 && $vipPostageRes['freePostage'] == 1) { // 会员包邮
-                        $hasDeal = true;
+                    if ($vipPostageRes['hasVip'] == 1 && $vipPostageRes['freePostage'] == 1) {
+                        $vipFree = true;
                     }
-
-                    if (!$hasDeal) {
-                        // 开始计算邮价
-                        $postage = $this->getPostageByTpl([$vo], $param['address_id']);
-                    }
-
-                    if ($postage < 0) {
-
-                        return dataReturn(-3, "系统异常");
-                    }
-
                 }
+                $vipFreeMap[$sellerId] = $vipFree;
 
-                $sellerGoodsOrder[$sellerId]['postage_fee'] = $postage;
+                $freightParcels[$sellerId] = [
+                    'goods_type' => $vo['goods_type'],
+                    'items' => [[
+                        'freight' => $vo['freight'],
+                        'postage' => $vo['postage'],
+                        'shipping_tpl_id' => $vo['shipping_tpl_id'],
+                        'num' => $vo['num'],
+                        'weight' => $vo['weight'],
+                        'volume' => $vo['volume'],
+                    ]],
+                    'goods_base_amount' => 0,
+                    'vip_free' => $vipFree,
+                ];
 
                 // 初始化
                 $sellerGoodsOrder[$sellerId]['integral_discount'] = 0;
@@ -892,13 +1017,15 @@ trait OrderTrait
                     $totalAmount = array_sum($seller2OrderAmount);
 
                     foreach ($sellerGoodsOrder as $sellerId => $vo) {
-                        $percent = $seller2OrderAmount[$sellerId] / $totalAmount;
+                        // 订单金额为 0 时无法按占比分摊，直接记 0，避免除零异常
+                        $percent = $totalAmount > 0 ? $seller2OrderAmount[$sellerId] / $totalAmount : 0;
                         $amount = $percent * $platformCouponDisCountInfo['discount'];
                         $sellerGoodsOrder[$sellerId]['platform_coupon_amount'] = $amount;
                         $seller2OrderAmount[$sellerId] = $seller2OrderAmount[$sellerId] - $amount; // 减去平台优惠券金额
                     }
 
-                    $totalRealPay = $totalRealPay - $platformCouponDisCountInfo['discount'];
+                    // 实付金额最低为 0，避免优惠大于订单金额出现负数
+                    $totalRealPay = max(0, $totalRealPay - $platformCouponDisCountInfo['discount']);
                 } else {
                     $platformCouponDisCountInfo = $platformCouponDisCountInfo['data'];
                 }
@@ -920,7 +1047,8 @@ trait OrderTrait
                     // 计算各商户的占比
                     foreach ($sellerGoodsOrder as $sellerId => $vo) {
                         $sellerOrderPrice = $seller2OrderAmount[$sellerId];
-                        $integralDiscount = ($sellerOrderPrice / $totalRealPay) * $totalIntegralDiscount;
+                        // 实付为 0 时无法按占比分摊积分抵扣，直接记 0，避免除零异常
+                        $integralDiscount = $totalRealPay > 0 ? ($sellerOrderPrice / $totalRealPay) * $totalIntegralDiscount : 0;
 
                         $sellerGoodsOrder[$sellerId]['integral_discount'] = $integralDiscount;
                         $seller2OrderAmount[$sellerId] = $seller2OrderAmount[$sellerId] - $integralDiscount;
@@ -934,11 +1062,83 @@ trait OrderTrait
             $platformTotalDiscount = 0;
             foreach ($sellerGoodsOrder as $sellerId => $vo) {
                 $sellerGoodsOrder[$sellerId]['total_amount'] = $seller2originalAmount[$sellerId];
-                $sellerGoodsOrder[$sellerId]['real_pay'] = $seller2OrderAmount[$sellerId] + $vo['postage_fee'];
-                $totalRealPay = $totalRealPay + $vo['postage_fee'];
-                $totalPostage = $totalPostage + $vo['postage_fee'];
+                $seller2OrderAmount[$sellerId] = max(0, $seller2OrderAmount[$sellerId]);
+                $freightParcels[$sellerId]['goods_base_amount'] = round($seller2OrderAmount[$sellerId], 2);
+                $sellerGoodsOrder[$sellerId]['real_pay'] = $seller2OrderAmount[$sellerId];
+                $totalRealPay = $totalRealPay;
 
                 $platformTotalDiscount += $vo['platform_coupon_amount'] ?? 0;
+            }
+
+            // 统一算运费（此时 goods_base_amount 已是商品折后应付）
+            $freightRes = (new FreightService())->calcAll($freightParcels, intval($param['address_id'] ?? 0));
+            if ($freightRes['code'] != 0) {
+                return dataReturn($freightRes['code'], $freightRes['msg']);
+            }
+            // 运费口径统一为按所选地址查配送区价格表：整单一笔运费挂到首个商户，其余商户为 0
+            $addressPostage = (new FreightService())->calcByAddress(intval($param['address_id'] ?? 0));
+            $firstFeeSeller = null;
+            foreach ($freightRes['data'] as $sellerId => $fr0) {
+                $firstFeeSeller = $sellerId;
+                break;
+            }
+            foreach ($freightRes['data'] as $sellerId => &$frFee) {
+                $frFee['postage_original'] = $sellerId === $firstFeeSeller ? $addressPostage : 0;
+                $frFee['postage_fee'] = $sellerId === $firstFeeSeller ? $addressPostage : 0;
+                $frFee['freight_discount'] = 0;
+                $frFee['platform_freight_subsidy'] = 0;
+                $frFee['free_reason'] = null;
+            }
+            unset($frFee);
+            // 运费券：只抵扣运费，平台承担；按 freight_coupon 券码找用户生效中的券
+            $freightCouponCode = trim((string)($param['freight_coupon'] ?? ''));
+            $freightCoupon = '';
+            $freightCouponDiscount = 0.0;
+            $freightCouponCoupon = $freightCouponCode !== ''
+                ? \app\common\service\FreightCouponCodeService::findCoupon($freightCouponCode, $userId)
+                : null;
+            foreach ($freightRes['data'] as $sellerId => $fr) {
+                // 整单只有一张运费券：按各商户实收运费占比分摊抵扣，不超过本商户运费
+                if (!empty($freightCouponCoupon)) {
+                    $totalFeeAll = 0.0;
+                    foreach ($freightRes['data'] as $f) {
+                        $totalFeeAll += (float)($f['postage_fee'] ?? 0);
+                    }
+                    if ($totalFeeAll > 0) {
+                        $goodsBase = 0.0;
+                        foreach ($freightParcels as $p) {
+                            $goodsBase += (float)($p['goods_base_amount'] ?? 0);
+                        }
+                        $one = \app\common\service\FreightCouponService::discount(
+                            $freightCouponCoupon,
+                            $goodsBase,
+                            $totalFeeAll
+                        );
+                        if ($one['code'] != 0) {
+                            $freightCouponCode = '';
+                        } else {
+                            $share = round($one['data']['discount'] * ((float)$fr['postage_fee'] / $totalFeeAll), 2);
+                            $share = min($share, (float)$fr['postage_fee']);
+                            $fr['freight_discount'] = round((float)($fr['freight_discount'] ?? 0) + $share, 2);
+                            $fr['postage_fee'] = round((float)$fr['postage_fee'] - $share, 2);
+                            $fr['freight_snapshot']['coupon'] = [
+                                'code' => $freightCouponCode,
+                                'discount' => $share,
+                            ];
+                            $freightCoupon = $freightCouponCode;
+                            $freightCouponDiscount += $share;
+                        }
+                    }
+                }
+                $sellerGoodsOrder[$sellerId]['postage_original'] = $fr['postage_original'];
+                $sellerGoodsOrder[$sellerId]['postage_fee'] = $fr['postage_fee'];
+                $sellerGoodsOrder[$sellerId]['freight_discount'] = $fr['freight_discount'];
+                $sellerGoodsOrder[$sellerId]['platform_freight_subsidy'] = $fr['platform_freight_subsidy'];
+                $sellerGoodsOrder[$sellerId]['free_reason'] = $fr['free_reason'];
+                $sellerGoodsOrder[$sellerId]['freight_snapshot'] = $fr['freight_snapshot'];
+                $sellerGoodsOrder[$sellerId]['real_pay'] += $fr['postage_fee'];
+                $totalRealPay += $fr['postage_fee'];
+                $totalPostage += $fr['postage_fee'];
             }
 
             // 对金额进行格式化
@@ -953,6 +1153,12 @@ trait OrderTrait
                 $sellerGoodsOrder[$sellerId]['total_amount'] = round($vo['total_amount'], 2);
             }
 
+
+            // 结算页可选运费券（与平台优惠券可叠加，无条件返回；门槛按商品折后应付过滤）
+            $freightCouponList = \app\common\service\FreightCouponCodeService::listForCheckout(
+                $userId,
+                array_sum(array_column($sellerGoodsOrder, 'goods_base_amount'))
+            );
 
             $trialParam = [
                 'order_list' => array_values($sellerGoodsOrder), // 订单商品明细
@@ -974,7 +1180,11 @@ trait OrderTrait
                 'goods_type' => $goodsType, // 商品类型
                 'goodsId2Info' => ($type == 1) ? [] : $goodsId2Info,
                 'total_num' => $totalNum, // 累计数量
-                'total_postage' => round($totalPostage, 2) // 累计邮费
+                'total_postage' => round($totalPostage, 2), // 累计邮费
+                'address_postage' => (new FreightService())->calcByAddress(intval($param['address_id'] ?? 0)), // 按所选地址查配送区价格
+                'freight_coupon_list' => $freightCouponList,
+                'freight_coupon_code' => $freightCoupon,
+                'freight_coupon_discount' => round($freightCouponDiscount, 2)
             ];
 
             return dataReturn(0, 'success', $trialParam);
@@ -1073,6 +1283,7 @@ trait OrderTrait
                     'pay_way' => $payType[$param['pay_way']],
                     'pay_price' => $sellerOrder['real_pay'],
                     'pay_postage' => $sellerOrder['postage_fee'],
+                    'freight_snapshot' => json_encode($sellerOrder['freight_snapshot'] ?? [], JSON_UNESCAPED_UNICODE),
                     'vip_discount' => $vipDiscount, // vip折扣
                     'integral_discount' => $sellerOrder['integral_discount'] ?? 0, // 积分抵扣
                     'coupon_amount' => $sellerOrder['coupon_discount'], // 优惠券金额
@@ -1178,6 +1389,15 @@ trait OrderTrait
             if ($calcParam['platform_coupon_discount'] > 0) {
                 event('PlatformCouponUsed', [
                     'coupon' => $calcParam['platform_coupon_code'],
+                    'user_id' => $userId,
+                    'order_id' => $originalId
+                ]);
+            }
+
+            // 运费券核销：走独立事件，只记录领取日志与使用次数，不参与商品券结算
+            if (!empty($calcParam['freight_coupon_code']) && (float)$calcParam['freight_coupon_discount'] > 0) {
+                event('FreightCouponUsed', [
+                    'coupon' => $calcParam['freight_coupon_code'],
                     'user_id' => $userId,
                     'order_id' => $originalId
                 ]);
@@ -1670,6 +1890,9 @@ trait OrderTrait
             }
             $price = \app\common\service\ClearanceService::unitPrice($clearanceCfg, $price);
         }
+
+        // 单价定到 2 位再参与金额累加，用 price2 与前端 money() 的 toFixed(2) 同口径（阶梯价 0.075 按 0.07，而非 round 的 0.08）
+        $price = price2($price);
 
         $sellerGoodsOrder[$sellerId]['goodsList'][] = [
             'goods_id' => $vo['id'],

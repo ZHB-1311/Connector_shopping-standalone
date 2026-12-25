@@ -88,7 +88,7 @@ class WebHotBrand extends WebBase
 
         // 商户数据搜索（有关键字才记）：写入搜索记录表，data_type=2、has_result=有无命中，供后台「搜索记录」统计
         if ($keyword !== '') {
-            \app\service\UserSearchService::record($keyword, $listTotal > 0 ? 1 : 0, null, 2);
+            \app\common\service\UserSearchService::record($keyword, $listTotal > 0 ? 1 : 0, null, 2);
         }
 
         // hot 是 meta 缓存里的，也要过一遍链接规范化（缓存写入前已处理，这里兜旧缓存）

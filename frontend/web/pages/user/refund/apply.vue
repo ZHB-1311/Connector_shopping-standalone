@@ -1,5 +1,17 @@
 <template>
-  <div v-if="trail" class="content_detail uc-stack">
+  <!-- 加载失败（例如订单已在退款审批中）时给出明确提示，避免右侧整块空白 -->
+  <div v-if="loadError" class="content_detail uc-stack">
+    <section class="uc-card">
+      <header class="uc-card__hd"><h2>无法申请退款</h2></header>
+      <div class="uc-card__bd">
+        <p class="uc-muted">{{ loadError }}</p>
+        <div class="uc-form__acts">
+          <NuxtLink class="u-btn" to="/user/afterOrder">返回售后列表</NuxtLink>
+        </div>
+      </div>
+    </section>
+  </div>
+  <div v-else-if="trail" class="content_detail uc-stack">
     <!-- 页头 -->
     <section class="uc-head">
       <div class="uc-head__txt">
@@ -118,6 +130,8 @@ const detailId = computed(() => Number(route.query.order_detail_id))
 
 // trail：退款试算返回的数据（含可退商品明细、是否可拆分数量等）
 const trail = ref<any>(null)
+// loadError：试算失败原因（例如订单已在退款审批中），非空时展示友好提示而不是空白页
+const loadError = ref('')
 // items：本次要退款的明细列表（按明细 id 过滤后的订单商品）
 const items = ref<any[]>([])
 // canSelectNum：数量 > 1 时允许选择退几件
@@ -144,27 +158,44 @@ const fileInput = ref<HTMLInputElement | null>(null)
 
 useHead({ title: '申请退款 - 电子元器件之家' })
 
-// 拉取退款试算：拿到可退明细与数量限制后再渲染表单
+// 拉取退款试算：拿到可退明细与数量限制后再渲染表单；失败时把原因带回来展示，避免空白页
 const { data } = await useAsyncData(`refund-apply-${orderId.value}-${detailId.value}`, async () => {
+  // 正常返回时把试算数据包一层，方便与错误结果区分
   try {
-    return await apiPost<any>('/api/orderRefund/refundTrail', {
+    // order_num_data 必须是 JSON 字符串，后端按它解析可退明细
+    return { trail: await apiPost<any>('/api/orderRefund/refundTrail', {
+      // 订单 id 来自地址栏 query
       order_id: orderId.value,
+      // 要退款的明细 id 来自地址栏 query
       order_detail_id: detailId.value,
+      // 默认按 1 件试算，只用于让后端返回可退明细
       order_num_data: JSON.stringify([{ order_detail_id: detailId.value, num: 1 }])
-    })
-  } catch {
-    return null
+    }) }
+  } catch (e: any) {
+    // 业务错误（如订单已在退款审批中）由 ApiError 抛出，取出 msg 交给页面显示
+    return { error: e?.message || '无法加载退款信息，请稍后重试' }
   }
 })
-// 把试算结果写进响应式状态，供模板渲染
+// 把试算结果或错误提示写进响应式状态，供模板渲染
 if (data.value) {
-  trail.value = data.value
-  items.value = data.value.orderList || []
-  canSelectNum.value = !!data.value.canSelectNum
-  // 默认数量取明细里第一条的可退件数
-  const first = items.value[0]
-  maxNum.value = first?.cart_num || 1
-  num.value = maxNum.value
+  // 有错误提示时只记录原因，不再渲染退款表单
+  if ((data.value as any).error) {
+    // 记录后端返回的业务提示文案
+    loadError.value = String((data.value as any).error)
+  } else {
+    // 正常试算结果才写入 trail，模板的 v-else-if 才会渲染表单
+    trail.value = (data.value as any).trail
+    // 可退商品明细，缺省给空数组
+    items.value = (data.value as any).trail?.orderList || []
+    // 是否允许选择退款数量
+    canSelectNum.value = !!(data.value as any).trail?.canSelectNum
+    // 默认数量取明细里第一条的可退件数
+    const first = items.value[0]
+    // 最多可退件数兜底为 1，避免首次渲染出 0
+    maxNum.value = first?.cart_num || 1
+    // 默认退款数量等于最多可退件数
+    num.value = maxNum.value
+  }
 }
 
 // goodsImg：取订单明细里的商品图（优先 logo / slider_image / image）

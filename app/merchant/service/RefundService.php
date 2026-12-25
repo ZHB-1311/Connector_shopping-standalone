@@ -278,6 +278,10 @@ class RefundService
         $orderClose = false;
         if ($refundInfo['refund_way'] == 1) { // 整单退
             $orderClose = true;
+            // 整单退必须退实付全额（含 pay_postage）；部分退只退商品金额，运费不退
+            $param['refund_price'] = \app\common\service\FreightRefundService::wholeOrderRefund($orderInfo);
+        } else {
+            $param['refund_price'] = $refundInfo['refund_price'];
         }
 
         Db::startTrans();
@@ -457,6 +461,17 @@ class RefundService
         // 平台券退还
         if ($orderInfo['platform_coupon_amount'] > 0) {
             event('PlatformCouponCancel', ['order_id' => $orderInfo['id']]);
+        }
+
+        // 整单退款时退回运费券
+        if (!empty($orderInfo['freight_snapshot'])) {
+            $snapshot = is_array($orderInfo['freight_snapshot']) ? $orderInfo['freight_snapshot'] : json_decode($orderInfo['freight_snapshot'], true);
+            if (!empty($snapshot['coupon']['code'])) {
+                event('FreightCouponCancel', [
+                    'order_id' => $orderInfo['original_id'] ?? $orderInfo['id'],
+                    'coupon' => $snapshot['coupon']['code']
+                ]);
+            }
         }
     }
 

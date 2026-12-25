@@ -198,7 +198,7 @@
               </span>
               <span class="sd-sum__body">
                 <span class="sd-sum__name">{{ activity.name }}</span>
-                <span class="sd-sum__meta num">¥{{ money(seckillPrice) }} × {{ num }}</span>
+                <span class="sd-sum__meta num">¥{{ money(seckillPrice) }} × {{ num }}<template v-if="Number(seckillPostage) > 0"> · 运费 ¥{{ money(seckillPostage) }}</template></span>
               </span>
               <span class="sd-sum__total num">¥{{ money(payTotal) }}</span>
             </div>
@@ -217,7 +217,7 @@
                   type="button"
                   class="sd-addr__item"
                   :class="{ 'is-on': a.id === address?.id }"
-                  @click="address = a"
+                  @click="pickAddress(a)"
                 >
                   <span class="sd-addr__radio"></span>
                   <span class="sd-addr__body">
@@ -558,8 +558,42 @@ const payOptions = computed(() => {
 // payAvailable：站内是否至少开启了一种在线支付
 const payAvailable = computed(() => payOptions.value.length > 0)
 
-// payTotal：本单应付 = 秒杀价 × 数量（秒杀订单不收运费）
-const payTotal = computed(() => Number((seckillPrice.value * Number(num.value || 1)).toFixed(2)))
+// 秒杀运费：按原商品运费配置试算（未选地址/未加载时按 0 展示）
+const seckillPostage = ref(0)
+// seckillFreeReason：包邮原因（goods/vip/threshold），用于提示
+const seckillFreeReason = ref('')
+
+// payTotal：本单应付 = 秒杀价 × 数量 + 运费
+const payTotal = computed(() => Number((seckillPrice.value * Number(num.value || 1) + Number(seckillPostage.value || 0)).toFixed(2)))
+
+// pickAddress：选地址后重新试算运费
+function pickAddress(a: any) {
+  address.value = a
+  loadSeckillTrail()
+}
+
+// loadSeckillTrail：调用秒杀试算接口，更新运费与包邮原因
+async function loadSeckillTrail() {
+  if (!address.value?.id) {
+    seckillPostage.value = 0
+    seckillFreeReason.value = ''
+    return
+  }
+  try {
+    const d: any = await apiPost('/api/webSeckill/trail', {
+      goods: JSON.stringify([{ id: id.value, rule: skuText.value, num: num.value }]),
+      address_id: address.value.id
+    })
+    seckillPostage.value = Number(d?.postage || 0)
+    seckillFreeReason.value = d?.freightFreeReason || ''
+  } catch {
+    seckillPostage.value = 0
+    seckillFreeReason.value = ''
+  }
+}
+
+// 数量变化时重新试算运费（运费可能按件/重量变化）
+watch(num, () => { loadSeckillTrail() })
 
 // openCheckout：点「立即抢购」——先挡未登录/售罄，再拉地址与支付配置后开弹窗
 async function openCheckout() {
@@ -577,6 +611,8 @@ async function openCheckout() {
   checkoutOpen.value = true
   // 地址与支付配置并行请求，互不阻塞
   await Promise.all([loadAddress(), loadPayConf()])
+  // 地址加载完后按当前地址试算一次运费
+  loadSeckillTrail()
 }
 
 // loadAddress：取收货地址，默认选中「默认地址」，没有默认就选第一条

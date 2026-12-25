@@ -88,6 +88,8 @@ class CartService
                 // 信息单默认按商品 10+ 档单价取价，与商品详情展示的首档价格一致
                 $price = goodsLadderPrice($goodsInfo, 10, '');
             }
+            // 单价按前端 money() 同口径定到 2 位，保证阶梯价、落库价、显示价、金额计算全链路一致
+            $price = price2($price);
 
             $cartModel = new Cart();
             // 多规格
@@ -102,9 +104,11 @@ class CartService
                 ], 'id,goods_num,price')['data'];
 
                 if (!empty($hasGoods)) {
+                    $newNum = $hasGoods['goods_num'] + $param['num'];
                     $cartModel->updateById([
-                        'goods_num' => $hasGoods['goods_num'] + $param['num'],
-                        'total_amount' => $hasGoods['price'] * ($param['num']+$hasGoods['goods_num']),
+                        'goods_num' => $newNum,
+                        'price' => $price,
+                        'total_amount' => $price * $newNum,
                         'update_time' => now()
                     ], $hasGoods['id']);
                 } else {
@@ -147,9 +151,11 @@ class CartService
                     $numI = ($i == 2) ? 1 : $goodsNum;
                     if (isset($existMap[$i])) {
                         $row = $existMap[$i];
+                        $newNum = $row['goods_num'] + $numI;
                         $cartModel->updateById([
-                            'goods_num' => $row['goods_num'] + $numI,
-                            'total_amount' => $row['price'] * ($row['goods_num'] + $numI),
+                            'goods_num' => $newNum,
+                            'price' => $price,
+                            'total_amount' => $price * $newNum,
                             'update_time' => now(),
                         ], $row['id']);
                     } else {
@@ -182,7 +188,8 @@ class CartService
             $cartNum = $cartService->getUserCartNumber($uid, $type)['data'];
 
             //  $cartNum = $cartModel->where('user_id', $userId)->sum('goods_num');
-            $cartAmount = number_format($cartModel->where('user_id', $userId)->sum('total_amount'), 2);
+            // 购物车合计按「四舍五入单价 × 数量」逐行累加，兼容历史未舍入的 total_amount
+            $cartAmount = number_format($this->sumRoundedAmount($cartModel->where('user_id', $userId)->select()->toArray()), 2);
 
 
             // 触发加购统计
@@ -224,8 +231,11 @@ class CartService
             $cartModel = new Cart();
             $cartList = $cartModel->where(['user_id'=> $userId,'type'=>$type])
                 ->order('id desc')->paginate($limit);
+            // 购物车按阶梯价权威重算单价与小计，让列表展示与商品详情价格梯度一致
+            $data = $cartList->toArray();
+            $data['data'] = $this->recalcType1Price($data['data'] ?? []);
 
-            return dataReturn(0, "success", $cartList);
+            return dataReturn(0, "success", $data);
         } catch (\Exception $e) {
             return dataReturn(-1, $e->getMessage());
         }
@@ -275,8 +285,9 @@ class CartService
         }
 
         $cartModel = new Cart();
-        $num = $cartModel->where('user_id', $userInfo['id'])->sum('goods_num');
-        $totalAmount = $cartModel->where('user_id', $userInfo['id'])->sum('total_amount');
+        $rows = $cartModel->where('user_id', $userInfo['id'])->field('goods_id,pin,price,goods_num,type')->select()->toArray();
+        $num = array_sum(array_column($rows, 'goods_num'));
+        $totalAmount = $this->sumRoundedAmount($this->recalcType1Price($rows));
 
         return dataReturn(0, 'success', compact('num', 'totalAmount'));
     }
@@ -337,8 +348,60 @@ class CartService
      */
     public function getUserCartAmount(int $userId): array
     {
-        $num = (new Cart())->where(['user_id'=>$userId,'type'=>1])->sum('total_amount');
-        return dataReturn(0, 'success', $num);
+        $rows = (new Cart())->where(['user_id'=>$userId,'type'=>1])->field('goods_id,pin,price,goods_num,type')->select()->toArray();
+        // 页头合计与列表同口径：按阶梯价权威重算后再累加
+        $rows = $this->recalcType1Price($rows);
+        return dataReturn(0, 'success', $this->sumRoundedAmount($rows));
+    }
+
+    /**
+     * sumRoundedAmount：按「单价四舍五入到 2 位 × 数量」逐行累加，兼容历史未舍入的 total_amount
+     */
+    private function sumRoundedAmount(array $rows): float
+    {
+        $sum = 0.0;
+        foreach ($rows as $r) {
+            $sum += price2($r['price'] ?? 0) * intval($r['goods_num'] ?? 0);
+        }
+        return round($sum, 2);
+    }
+
+    /**
+     * recalcType1Price：购物车(type=1)按「当前数量命中的阶梯价 + 清仓价」实时重算单价与小计，阶梯价是权威
+     */
+    private function recalcType1Price(array $rows): array
+    {
+        // 收集所有商品 id，批量查一次商品行，避免逐行查库
+        $goodsIds = array_values(array_unique(array_map(function ($r) {
+            return intval($r['goods_id'] ?? 0);
+        }, $rows)));
+        $goodsMap = [];
+        if ($goodsIds) {
+            foreach ((new Goods())->whereIn('id', $goodsIds)->select() as $g) {
+                $goodsMap[intval($g['id'])] = $g->toArray();
+            }
+        }
+        foreach ($rows as &$row) {
+            // 只重算购物车(type=1)，信息单/样品单/采购单维持手填价
+            if (intval($row['type'] ?? 1) !== 1) {
+                continue;
+            }
+            $gid = intval($row['goods_id'] ?? 0);
+            if (empty($goodsMap[$gid])) {
+                continue;
+            }
+            // 按当前数量与 pin 位取阶梯价（含清仓价）
+            $price = goodsLadderPrice($goodsMap[$gid], intval($row['goods_num'] ?? 0), (string)($row['pin'] ?? ''));
+            $price = \app\common\service\ClearanceService::unitPrice(\app\common\service\ClearanceService::config($gid), $price);
+            $price = price2($price);
+            // 面议(0)不覆盖已有落库价，避免误伤；正数才以阶梯价为准
+            if ($price > 0) {
+                $row['price'] = $price;
+                $row['total_amount'] = $price * intval($row['goods_num'] ?? 0);
+            }
+        }
+        unset($row);
+        return $rows;
     }
 
     /**
@@ -358,6 +421,7 @@ class CartService
             $goodsInfo = (new Goods())->field('price,listprice,highest_price,pin')->where('id', $row['goods_id'])->find();
             $price = goodsLadderPrice($goodsInfo ? $goodsInfo->toArray() : [], intval($param['num']), (string)($row['pin'] ?? ''));
             $price = ClearanceService::unitPrice(ClearanceService::config((int) $row['goods_id']), $price);
+            $price = price2($price);
             return $cartModel->updateByWhere([
                 'goods_num' => $param['num'],
                 'price' => $price,
