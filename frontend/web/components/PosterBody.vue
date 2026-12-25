@@ -198,4 +198,30 @@ watch(
     max-width: 100%;
   }
 }
+
+/* ---- 供应商模板（style2）：页头留白与字间距调到更舒适的观感 ----
+   只影响 style2，其它模板（style0/1/9 等）保持原样。
+   用 :global(.style2) 是因为 .style2 类挂在父组件（.mini-poster / .poster）根节点上，不在本组件 scope 内。 */
+:global(.style2) .top {
+  padding-top: 64px !important; /* 拉开标题与画布顶边的距离（覆盖内联 padding:40px） */
+  padding-bottom: 40px !important; /* 底部保持原留白 */
+}
+:global(.style2) .top .header-content {
+  width: 90%; /* 撑满 max-width，避免 flex/居中时宽度塌缩 */
+}
+:global(.style2) .top .name {
+  letter-spacing: 0.08em; /* 公司名加字间距，避免大字号下字挤在一起 */
+  margin-bottom: 24px !important; /* 标题与副标题之间多留一点气口 */
+}
+:global(.style2) .top .title {
+  letter-spacing: 0.04em; /* 副标题轻微加字间距，长句更易读 */
+  line-height: 1.6 !important; /* 行高放宽，避免上下行贴太近 */
+  margin-bottom: 22px !important; /* 副标题与分隔线之间留白 */
+}
+:global(.style2) .top .header-divider {
+  margin-bottom: 22px !important; /* 分隔线与联系方式之间留白 */
+}
+:global(.style2) .top .contact-info {
+  letter-spacing: 0.02em; /* 联系方式轻微加字间距，更清爽 */
+}
 </style>

@@ -5,17 +5,23 @@
       > 搜索关键字> <b class="red">{{ keyword }}</b>
     </div>
 
-        <!-- 相关商户（同一个搜索框，按商户名/副标题/简码匹配） -->
-    <div v-if="sellers.length" class="sr-sellers">
-      <div class="sr-sellers__hd">
-        <h2 class="sr-sellers__ttl">相关商户</h2>
-        <span class="sr-sellers__cnt">共 <b class="num">{{ sellerTotal }}</b> 家</span>
+    <!-- 相关商户（同一个搜索框，按商户名/副标题/简码匹配）：版式对齐分类页子类目面板 -->
+    <div v-if="sellers.length" class="sr-sellers ct-subpanel">
+      <div class="ct-subpanel__hd">
+        <span class="ct-subpanel__label">相关商户</span>
+        <span class="ct-subpanel__hint">共 <b class="num">{{ sellerTotal }}</b> 家</span>
       </div>
-      <div class="sr-seller-list">
-        <NuxtLink v-for="s in sellers" :key="s.id" class="sr-seller" :to="`/store/${s.id}`">
-          <span class="sr-seller__name">{{ s.name }}</span>
-          <span v-if="s.code" class="sr-seller__code sku">{{ s.code }}</span>
-          <span class="sr-seller__go">进入店铺 ›</span>
+      <div class="ct-subpanel__grid">
+        <!-- 进入店铺：直连管理员专用的商家目录页 /store/:id/catalog（/store/:id 根路径会 301 到 about） -->
+        <NuxtLink
+          v-for="s in sellers"
+          :key="s.id"
+          class="ct-subpanel__item"
+          :title="s.code ? `${s.name}（${s.code}）` : s.name"
+          :to="`/store/${s.id}/catalog`"
+        >
+          <span class="nm">{{ s.name }}</span>
+          <span v-if="s.code" class="num sku">{{ s.code }}</span>
         </NuxtLink>
       </div>
     </div>
@@ -1654,61 +1660,106 @@ watch(() => route.fullPath, () => {
 }
 
 
+/* 相关商户：沿用分类页 .ct-subpanel 的白卡 + 虚线标题栏 + 网格项版式（分类页是 scoped 样式，不跨页生效，这里补齐） */
 .sr-sellers {
   margin-top: 12px;
 }
-.sr-sellers__hd {
+.ct-subpanel {
+  padding: 12px 14px 14px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-md);
+  background: var(--c-card);
+  box-shadow: var(--sh-soft);
+}
+.ct-subpanel__hd {
   display: flex;
   align-items: baseline;
   gap: 10px;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--c-line-2);
 }
-.sr-sellers__ttl {
-  margin: 0;
-  font-size: 15.5px;
-  font-weight: 700;
-  color: var(--c-ink-2);
-}
-.sr-sellers__cnt {
-  color: var(--c-label);
-  font-size: 13px;
-}
-.sr-seller-list {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  overflow: hidden;
-  border: 1px solid var(--c-line);
-  border-radius: var(--r-md);
-  background: var(--c-line);
-}
-.sr-seller {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 18px;
-  background: #fff;
-  color: var(--c-ink-2);
-  text-decoration: none;
-  transition: background 0.18s ease;
-}
-.sr-seller:hover {
-  background: var(--c-accent-soft);
-}
-.sr-seller__name {
-  flex: 1 1 auto;
-  font-size: 14.5px;
+.ct-subpanel__label {
+  color: var(--c-muted);
+  font-size: 15px;
   font-weight: 600;
 }
-.sr-seller__code {
-  flex: 0 0 auto;
+.ct-subpanel__label::before {
+  content: '';
+  display: inline-block;
+  width: 3px;
+  height: 13px;
+  margin-right: 8px;
+  border-radius: 2px;
+  background: var(--c-accent-light);
+  vertical-align: -1px;
+}
+.ct-subpanel__hint {
   color: var(--c-label);
   font-size: 13px;
 }
-.sr-seller__go {
-  flex: 0 0 auto;
+.ct-subpanel__hint b {
   color: var(--c-accent);
-  font-size: 13.5px;
+  font-weight: 700;
+}
+/* 相关商户网格：固定一排 6 个（分类页子类目是 auto-fill 210px，这里按商户卡片需要改 6 列） */
+.ct-subpanel__grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  max-height: 330px;
+  overflow-y: auto;
+}
+@media (max-width: 1100px) {
+  .ct-subpanel__grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 720px) {
+  .ct-subpanel__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-height: 300px;
+  }
+}
+.ct-subpanel__item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--c-muted);
+  font-size: 14px;
+  font-weight: 400;
+  text-decoration: none;
+  transition: var(--ease);
+}
+/* 公司名单行显示不换行（完整名称在 title 悬浮提示里看），6 列空间不够时用省略号 */
+.ct-subpanel__item .nm {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ct-subpanel__item .num {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  background: rgba(10, 111, 214, 0.06);
+  color: var(--c-label);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.ct-subpanel__item:hover {
+  background: rgba(10, 111, 214, 0.06);
+  color: var(--c-accent);
+}
+.ct-subpanel__item:hover .num {
+  background: #fff;
+  color: var(--c-accent);
 }
 /* 空结果时的「清空筛选条件」按钮：0 条时整个工具栏不渲染，这是取消筛选的唯一出口 */
 .sr-clear-filters {

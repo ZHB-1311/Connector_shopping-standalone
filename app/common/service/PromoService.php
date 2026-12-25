@@ -38,6 +38,114 @@ class PromoService
     }
 
     /**
+     * 宣传栏卡片列表：读 sp_promo（后台「宣传栏管理」维护的标题 / 描述 / 图片组）
+     */
+    public static function promoList(array $param = []): array
+    {
+        // 页码，最小 1
+        $page = max(1, intval($param['page'] ?? 1));
+        // 每页条数，默认 60，上限 100
+        $limit = intval($param['limit'] ?? 60);
+        // 非法条数回退默认值
+        if ($limit <= 0) {
+            $limit = 60;
+        }
+        // 防止一次拉全表
+        if ($limit > 100) {
+            $limit = 100;
+        }
+
+        try {
+            // 总条数（供前台显示）
+            $total = (int) Db::name('promo')->count();
+            // 按 id 倒序取本页数据
+            $rows = Db::name('promo')
+                ->order('id', 'desc')
+                ->page($page, $limit)
+                ->select()
+                ->toArray();
+        } catch (\Throwable $e) {
+            // 表不存在等异常记日志，返回可读错误
+            \think\facade\Log::record('[promo] ' . $e->getMessage(), 'error');
+
+            return dataReturn(-1, '宣传内容加载失败，请稍后重试');
+        }
+
+        // 格式化后的列表
+        $list = [];
+        foreach ($rows as $row) {
+            // 库里的 images 是 JSON 字符串
+            $images = $row['images'] ?? '';
+            // 字符串就按 JSON 解
+            if (is_string($images)) {
+                // 解析结果可能是 null / 数组
+                $decoded = json_decode($images, true);
+                // 只接受数组形态
+                $images = is_array($decoded) ? $decoded : [];
+            }
+            // 非数组兜底空数组
+            if (!is_array($images)) {
+                $images = [];
+            }
+            // 逐项去空白并过滤空串，重新编号；同时换成 800 宽 WebP 缩略图，避免几 MB 原图拖慢宣传栏首屏
+            $images = array_values(array_filter(array_map(function ($u) {
+                return self::promoImageUrl(trim((string) $u));
+            }, $images)));
+
+            $list[] = [
+                'id' => intval($row['id']),
+                'title' => (string) ($row['title'] ?? ''),
+                'description' => (string) ($row['description'] ?? ''),
+                'images' => $images,
+            ];
+        }
+
+        return dataReturn(0, 'success', [
+            'total' => $total,
+            'page' => $page,
+            'limit' => $limit,
+            'has_more' => $page * $limit < $total,
+            'list' => $list,
+        ]);
+    }
+
+    /**
+     * promoImageUrl：宣传栏图片转列表缩略图地址（800 宽 WebP，卡片约 3 列宽、2x 屏够用）；
+     * 本站绝对地址先归一成 /storage 相对路径（后台可能存完整域名），外链与非图片地址原样返回
+     */
+    private static function promoImageUrl(string $url): string
+    {
+        // 空地址直接返回，交给前端过滤
+        if ($url === '') {
+            return '';
+        }
+        // 解析绝对地址：仅当 host 是本站且路径在 /storage/ 下时才归一
+        $parts = parse_url($url);
+        if (!empty($parts['host']) && !empty($parts['path'])) {
+            // host 不区分大小写，先转小写
+            $host = strtolower((string) $parts['host']);
+            // 本站 host 白名单：只认当前请求 host（独立站点不固定写死任何域名）
+            $selfHosts = [(string) request()->host()];
+            // 逐个比对，命中即认为是本站图片
+            $ok = false;
+            foreach ($selfHosts as $h) {
+                // 去掉 request()->host() 可能带的 :port 再比较
+                $h = strtolower(preg_replace('/:\d+$/', '', (string) $h));
+                if ($h !== '' && $host === $h) {
+                    $ok = true;
+                    break;
+                }
+            }
+            // 本站 storage 图片转成站内路径；查询串（版本令牌）保留
+            if ($ok && strpos($parts['path'], '/storage/') === 0) {
+                $url = $parts['path'] . (isset($parts['query']) ? '?' . $parts['query'] : '');
+            }
+        }
+        // 统一走缩略图链路：磁盘已有静态返回，不存在时由 ThumbService 现场生成并缓存
+        return ThumbService::url($url, 800);
+    }
+
+    /**
      * 通用的「按标记位取商品」查询
      * 不做响应缓存：后台勾选/取消后刷新前台立即生效（查询本身很轻）。
      */

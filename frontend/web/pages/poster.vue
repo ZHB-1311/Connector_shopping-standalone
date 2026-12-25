@@ -213,16 +213,6 @@
                       <!-- 左列：一级分类，悬停切换右列 -->
                       <div class="cc-col cc-col-l1">
                         <button
-                          type="button"
-                          class="cc-item"
-                          :class="{ 'is-hover': cateHoverId === 0 }"
-                          @mouseenter="cateHoverId = 0"
-                          @click="pickCate(0, 0)"
-                        >
-                          <span class="cc-dot" :class="{ 'is-on': !cateId1 }"></span>
-                          <span class="cc-name">全部商品分类</span>
-                        </button>
-                        <button
                           v-for="c in cateLevel1"
                           :key="c.id"
                           type="button"
@@ -262,11 +252,47 @@
               <div class="fm-item">
                 <label>按供应商</label>
                 <div class="fm-ctl">
-                  <select v-model.number="sellerId" class="pt-input" @change="onFilterChange">
-                    <option :value="0">全部供应商</option>
-                    <option v-for="s in seller" :key="s.id" :value="s.id">{{ s.name }}</option>
-                  </select>
-                  <button class="pt-btn" :disabled="!sellerId" @click="applySellerInfo">套用供应商信息</button>
+                  <!-- 供应商可搜索下拉：外观对齐旧站 el-cascader filterable（输入框 + 勾选列表） -->
+                  <div class="cc seller-select" :class="{ 'is-open': sellerOpen }">
+                    <div class="seller-input-wrap">
+                      <input
+                        v-model="sellerKeyword"
+                        type="text"
+                        class="seller-input"
+                        placeholder="请选择供应商"
+                        @focus="openSeller"
+                        @input="onSellerInput"
+                        @keydown.down.prevent="moveSeller(1)"
+                        @keydown.up.prevent="moveSeller(-1)"
+                        @keydown.enter.prevent="pickActiveSeller"
+                        @keydown.esc="closeSeller"
+                      />
+                      <!-- 有内容时显示清空按钮，替代原来的「全部供应商」选项 -->
+                      <button v-if="sellerKeyword" type="button" class="seller-clear" title="清空供应商" @mousedown.prevent @click="clearSeller">&times;</button>
+                      <i class="layui-icon layui-icon-up seller-arrow"></i>
+                    </div>
+                    <!-- 点列表外任何地方收起 -->
+                    <div v-if="sellerOpen" class="cc-mask" @mousedown.prevent="closeSeller"></div>
+                    <div v-if="sellerOpen" class="seller-drop">
+                      <button
+                        v-for="(s, idx) in filteredSellers"
+                        :key="s.id"
+                        type="button"
+                        class="seller-option"
+                        :class="{ 'is-active': sellerActive === idx, 'is-selected': sellerId === Number(s.id) }"
+                        @mousedown.prevent
+                        @mouseenter="sellerActive = idx"
+                        @click="pickSeller(Number(s.id))"
+                      >
+                        <span class="seller-option-name">{{ s.name }}</span>
+                        <i v-if="sellerId === Number(s.id)" class="layui-icon layui-icon-ok seller-option-check"></i>
+                      </button>
+                      <div v-if="!filteredSellers.length" class="seller-empty">没有匹配的供应商</div>
+                    </div>
+                  </div>
+                  <button class="pt-btn" :disabled="!sellerId && !appliedSellerId" @click="applySellerInfo">
+                    {{ appliedSellerId ? '取消套用供应商信息' : '套用供应商信息' }}
+                  </button>
                 </div>
               </div>
               <div class="pd-result" v-if="hasFilter">
@@ -549,6 +575,112 @@ const cateOpen = ref(false)
 const cateHoverId = ref<number>(0)
 const seller = ref<any[]>([])
 const sellerId = ref<number>(0)
+// sellerOpen：供应商下拉列表是否展开
+const sellerOpen = ref(false)
+// sellerKeyword：供应商输入框里的文字（选中后显示供应商名，输入时作为搜索词）
+const sellerKeyword = ref('')
+// sellerActive：键盘上下键高亮位置，对应 filteredSellers 的下标；-1=无高亮
+const sellerActive = ref(-1)
+// filteredSellers：按输入关键字过滤后的供应商列表；输入为空或正好等于已选名称时显示全部
+const filteredSellers = computed(() => {
+  // 去空白并转小写，搜索不区分大小写
+  const kw = sellerKeyword.value.trim().toLowerCase()
+  // 已选供应商的名称，用来判断输入框是不是「只回显选中项」的状态
+  const selectedName = (sellerLabel.value || '').toLowerCase()
+  // 没输关键字，或文字就是当前选中的供应商名：显示完整列表
+  if (!kw || kw === selectedName) return seller.value
+  // 否则只保留名称包含关键字的供应商
+  return seller.value.filter((s: any) => (s.name || '').toLowerCase().includes(kw))
+})
+// openSeller：输入框获得焦点时展开下拉列表，并清掉上一次的键盘高亮
+function openSeller() {
+  // 展开列表
+  sellerOpen.value = true
+  // 每次展开都从无高亮开始，避免上次残留
+  sellerActive.value = -1
+}
+// onSellerInput：输入文字时保持列表展开并重置键盘高亮；把文字删空等于清空供应商筛选
+function onSellerInput() {
+  // 边输入边展开
+  sellerOpen.value = true
+  // 输入变化后原来的高亮位置已失效
+  sellerActive.value = -1
+  // 输入框被删空且之前选了供应商：回到不按供应商筛选并重新取商品
+  if (!sellerKeyword.value.trim() && sellerId.value) {
+    // 供应商筛选 id 归零
+    sellerId.value = 0
+    // 重新按当前分类条件取商品
+    onFilterChange()
+  }
+}
+// closeSeller：收起下拉列表，并把输入框文字还原成当前选中的供应商名（未选则清空）
+function closeSeller() {
+  // 收起列表
+  sellerOpen.value = false
+  // 清掉键盘高亮
+  sellerActive.value = -1
+  // 输入框回显已选供应商名；没选供应商就显示占位提示
+  sellerKeyword.value = sellerId.value ? sellerLabel.value : ''
+}
+// moveSeller：键盘上下键在过滤后的供应商列表里移动高亮项
+function moveSeller(delta: number) {
+  // 先确保列表是展开的
+  if (!sellerOpen.value) sellerOpen.value = true
+  // 可选项数量就是过滤后的供应商数量
+  const total = filteredSellers.value.length
+  // 没有可选项就不移动
+  if (total <= 0) return
+  // 从当前高亮加偏移量算出下一项
+  let next = sellerActive.value + delta
+  // 没有高亮时按方向从首项/末项开始
+  if (sellerActive.value < 0) next = delta > 0 ? 0 : total - 1
+  // 不能小于首项
+  if (next < 0) next = 0
+  // 不能超过末项
+  if (next > total - 1) next = total - 1
+  // 写回高亮位置
+  sellerActive.value = next
+}
+// pickActiveSeller：回车时选中当前高亮项；没高亮就选第一条匹配的供应商
+function pickActiveSeller() {
+  // 高亮在某个供应商上：取对应供应商并选中
+  if (sellerActive.value >= 0 && filteredSellers.value[sellerActive.value]) {
+    // 选中高亮项
+    pickSeller(Number(filteredSellers.value[sellerActive.value].id))
+    // 结束
+    return
+  }
+  // 没高亮但有匹配项时直接选第一条
+  const first = filteredSellers.value[0]
+  // 有匹配就选中
+  if (first) pickSeller(Number(first.id))
+}
+// clearSeller：点输入框右侧 × 时清空已选供应商、恢复不按供应商筛选并收起列表
+function clearSeller() {
+  // 供应商筛选 id 归零
+  sellerId.value = 0
+  // 清空输入框文字
+  sellerKeyword.value = ''
+  // 清掉键盘高亮
+  sellerActive.value = -1
+  // 收起下拉列表
+  sellerOpen.value = false
+  // 重新按剩余筛选条件取商品（分类还在就继续按分类筛）
+  onFilterChange()
+}
+// pickSeller：点某个供应商时写回 sellerId、输入框回显名称、收起列表并重新筛选商品
+async function pickSeller(id: number) {
+  // 转成数字，0 表示不按供应商筛选
+  sellerId.value = Number(id) || 0
+  // 选完立即收起列表
+  sellerOpen.value = false
+  // 清掉键盘高亮
+  sellerActive.value = -1
+  // 输入框回显选中的供应商名，清空筛选时恢复占位提示
+  sellerKeyword.value = sellerId.value ? sellerLabel.value : ''
+  // 复用原有筛选逻辑：重取总数与当前页商品
+  await onFilterChange()
+}
 // 商品分类与按供应商取交集；只选一个时按该条件单独筛
 const hasFilter = computed(() => !!(selectedCategory.value || sellerId.value))
 
@@ -754,6 +886,12 @@ function clearFilter() {
   cateId2.value = 0
   cateOpen.value = false
   sellerId.value = 0
+  // 清空供应商搜索框文字并收起列表，避免输入框还留着旧供应商名
+  sellerKeyword.value = ''
+  // 收起供应商下拉
+  sellerOpen.value = false
+  // 清掉键盘高亮
+  sellerActive.value = -1
   currentPage.value = 1
   categoryProducts.value = []
   totalProducts.value = 0
@@ -804,24 +942,82 @@ function onPageSizeChange() {
   fetchProducts()
 }
 
-// 按供应商下拉只做筛选；公司信息/模板由这个按钮显式套用
+// appliedSellerId：当前已套用到海报上的供应商 id；0 表示未套用（按钮显示「套用供应商信息」）
+const appliedSellerId = ref<number>(0)
+// sellerInfoBaseline：套用前海报文案/样式的快照；点「取消套用」时用它原样恢复
+const sellerInfoBaseline = ref<any>(null)
+
+// snapshotSellerFields：只拷贝套用会改的字段，作为取消套用时恢复用的快照
+function snapshotSellerFields() {
+  // 逐个拷字段，避免把 reactive 表单整体存进快照
+  return {
+    // 海报主标题（公司名）
+    name: form.name,
+    // 副标题
+    subtitle: form.subtitle,
+    // 电话
+    phone: form.phone,
+    // 邮箱
+    email: form.email,
+    // 网址
+    website: form.website,
+    // 地址
+    address: form.address,
+    // 海报模板
+    style: form.style
+  }
+}
+
+// applySellerInfo：点「套用供应商信息」时切换——未套用就拉取供应商并写入海报，已套用就恢复套用前快照
 async function applySellerInfo() {
+  // 已处于套用状态：把快照写回表单并清状态，按钮变回「套用供应商信息」
+  if (appliedSellerId.value) {
+    // 有快照才恢复，避免异常情况下把表单清空
+    if (sellerInfoBaseline.value) {
+      // 把快照里的字段一次性写回 reactive 表单
+      Object.assign(form, sellerInfoBaseline.value)
+    }
+    // 清掉快照和已套用 id，按钮状态回到未套用
+    sellerInfoBaseline.value = null
+    // 标记为未套用
+    appliedSellerId.value = 0
+    // 提示用户已还原
+    toast('已取消套用供应商信息')
+    // 结束，不再发请求
+    return
+  }
+  // 没选供应商时无法套用
   if (!sellerId.value) {
     toast('请先选择供应商')
     return
   }
   try {
+    // 拉取供应商信息（接口 code=1 时数据在 data）
     const info = await api('/index/index/getSellerInfo', { id: sellerId.value })
+    // 取不到时用空对象兜底，下面每个字段都有默认值
     const sellerInfo = info?.data || {}
+    // 成功拿到数据后再保存快照，失败不会污染快照
+    sellerInfoBaseline.value = snapshotSellerFields()
+    // 写入公司名
     form.name = sellerInfo.name || ''
+    // 写入电话
     form.phone = sellerInfo.phone || ''
+    // 写入邮箱
     form.email = sellerInfo.email || ''
+    // 写入网址
     form.website = sellerInfo.website || ''
+    // 写入地址
     form.address = sellerInfo.address || ''
+    // 生成供应商副标题
     form.subtitle = `${sellerInfo.name || '供应商'}产品目录 - 欢迎代理商|生产工厂|同行来电合作`
+    // 切到供应商模板样式
     form.style = 'style2'
+    // 记下当前套用的供应商 id，按钮随之显示「取消套用供应商信息」
+    appliedSellerId.value = sellerId.value
+    // 提示已套用
     toast(`已套用供应商信息：${form.name || '（该供应商无名称）'}`)
   } catch (e) {
+    // 请求失败只提示，不改任何表单字段
     toast('获取供应商信息失败')
   }
 }
@@ -2117,6 +2313,132 @@ onUnmounted(() => {
 }
 .cc-tip {
   padding: 10px;
+  font-size: 13px;
+  color: #a8abb2;
+}
+/* ---- 供应商可搜索下拉（外观对齐旧站 el-cascader filterable）---- */
+/* 只做相对定位；抬高 z-index 只放在「下拉展开时」，否则会影响商品分类级联面板的层级 */
+.seller-input-wrap {
+  position: relative;
+}
+/* 供应商下拉展开时把输入框抬到遮罩之上，保证还能继续点击/输入 */
+.seller-select.is-open .seller-input-wrap {
+  z-index: 32;
+}
+.seller-input {
+  width: 100%;
+  height: 32px;
+  padding: 0 50px 0 11px;
+  border: 1px solid #dcdfe6;
+  border-radius: var(--r-sm);
+  background: #fff;
+  outline: none;
+  box-sizing: border-box;
+  font-size: 14.5px;
+  color: #303133;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.seller-input::placeholder {
+  color: #c0c4cc;
+}
+.seller-input:hover {
+  border-color: #c0c4cc;
+}
+.seller-input:focus,
+.cc.is-open .seller-input {
+  border-color: #409eff;
+  box-shadow: 0 0 0 3px rgba(64, 158, 255, 0.12);
+}
+/* 右侧箭头：旧站是向上小箭头，列表展开时旋转 180° */
+.seller-arrow {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 12px;
+  color: #c0c4cc;
+  pointer-events: none;
+  transition: transform 0.2s;
+}
+/* 清空按钮：放在箭头左边，有内容时才出现 */
+.seller-clear {
+  position: absolute;
+  right: 26px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #c0c4cc;
+  color: #fff;
+  font-size: 14px;
+  line-height: 18px;
+  text-align: center;
+  cursor: pointer;
+}
+.seller-clear:hover {
+  background: #909399;
+}
+.cc.is-open .seller-arrow {
+  transform: translateY(-50%) rotate(180deg);
+}
+/* 下拉列表：白底、圆角、投影，最大高 300px 可滚动 */
+.seller-drop {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 31;
+  min-width: 100%;
+  max-height: 300px;
+  overflow-y: auto;
+  padding: 6px 0;
+  background: #fff;
+  border: 1px solid #e4e7ed;
+  border-radius: var(--r-sm);
+  box-shadow: 0 6px 18px rgba(15, 40, 70, 0.14);
+  box-sizing: border-box;
+}
+/* 选项行：名称左对齐，勾选图标居右 */
+.seller-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  text-align: left;
+  box-sizing: border-box;
+  font-size: 13.5px;
+  color: #303133;
+}
+.seller-option.is-active {
+  background: #f5f7fa;
+}
+/* 已选项：文字变主色加粗，右侧显示对勾（对齐旧站 el-cascader 选中态） */
+.seller-option.is-selected .seller-option-name {
+  color: #409eff;
+  font-weight: 700;
+}
+.seller-option-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.seller-option-check {
+  flex: none;
+  font-size: 13px;
+  color: #409eff;
+}
+.seller-empty {
+  padding: 10px 12px;
   font-size: 13px;
   color: #a8abb2;
 }

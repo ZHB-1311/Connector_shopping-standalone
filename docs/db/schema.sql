@@ -2886,3 +2886,12 @@ CREATE TABLE IF NOT EXISTS `sp_site_visit` (
   KEY `idx_date` (`date`),
   KEY `idx_update` (`update_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='网站访问记录';
+
+
+CREATE TABLE IF NOT EXISTS `sp_promo` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT COMMENT '宣传栏ID',
+  `title` varchar(200) NOT NULL DEFAULT '' COMMENT '标题',
+  `description` text COMMENT '描述',
+  `images` text COMMENT '图片地址列表（JSON 数组）',
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='宣传栏卡片表';

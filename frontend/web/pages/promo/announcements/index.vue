@@ -1,15 +1,5 @@
 <template>
   <div class="al-page">
-    <div class="al-bar">
-      <div class="container al-bar__in">
-        <NuxtLink to="/">首页</NuxtLink>
-        <span class="al-bar__sep">&gt;</span>
-        <NuxtLink to="/promo">宣传栏</NuxtLink>
-        <span class="al-bar__sep">&gt;</span>
-        <span class="al-bar__cur">商城公告</span>
-      </div>
-    </div>
-
     <div class="container al-wrap">
       <section class="al-sec">
         <header class="al-hd">
@@ -125,35 +115,8 @@ function retry() {
   background: var(--c-bg);
 }
 
-/* ---------- 面包屑 ---------- */
-.al-bar {
-  background: var(--c-card);
-  border-bottom: 1px solid var(--c-line);
-}
-.al-bar__in {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 40px;
-  color: var(--c-label);
-  font-size: 13px;
-}
-.al-bar__in a {
-  color: var(--c-label);
-  text-decoration: none;
-}
-.al-bar__in a:hover {
-  color: var(--c-accent);
-}
-.al-bar__sep {
-  color: var(--c-line);
-}
-.al-bar__cur {
-  color: var(--c-muted);
-}
-
 .al-wrap {
-  margin-top: 20px;
+  padding-top: 20px;
 }
 
 /* ---------- 卡片与头部 ---------- */

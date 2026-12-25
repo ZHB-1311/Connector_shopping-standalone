@@ -102,9 +102,9 @@ mysql -u root -p connector_shopping_data < docs/db/schema.sql
 >
 > **管理后台账号：`admin` / `admin`**（登录入口 `/admin` 会自动跳转到后台 SPA `/backend/`；`/admin/<controller>/<action>` 是后台接口前缀，账号存于 `sp_user` 表 `group_id = 1`）。
 
-#### 已有数据库升级（本次同步新增）
+#### 已有数据库升级（2026-12-24/25 同步新增）
 
-若数据库早于本次同步（2026-12-24），需按顺序执行以下 SQL（均幂等，重复执行不报错）：
+若数据库早于 2026-12-24，需按顺序执行以下 SQL（均幂等，重复执行不报错）：
 
 ```bash
 mysql -u root -p connector_shopping_data < database/migrations/20261222_freight_snapshot.sql
@@ -118,10 +118,11 @@ mysql -u root -p connector_shopping_data < database/help_rewrite_20261222.sql
 mysql -u root -p connector_shopping_data < database/help_expand_20261222.sql
 mysql -u root -p connector_shopping_data < database/site_visit_20261224.sql
 mysql -u root -p connector_shopping_data < database/freight_menu_20261222.sql
+mysql -u root -p connector_shopping_data < database/promo_20261225_create.sql
 ```
 
 > 说明：`docs/db/schema.sql` 已包含以上最终表结构；`database/seed` 快照未重建，导入后按上面执行即可。
-> 后台菜单（帮助中心 / 运费管理）变更后需退出并重新登录后台，刷新菜单缓存。
+> 后台菜单（帮助中心 / 运费管理 / 宣传栏管理）变更后需退出并重新登录后台，刷新菜单缓存。
 
 ### 4. 启动
 

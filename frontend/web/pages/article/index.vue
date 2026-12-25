@@ -12,20 +12,74 @@
 
       <!-- 分类标签：cid 的语义与旧版一致，0 表示全部 -->
       <nav class="ar-tabs" aria-label="资讯分类">
-        <NuxtLink class="ar-tab" :class="{ 'is-active': cid === 0 }" to="/article">全部</NuxtLink>
+        <NuxtLink class="ar-tab" :class="{ 'is-active': !isAnn && cid === 0 }" to="/article">全部</NuxtLink>
+        <!-- 商城公告：与行业新闻一样用查询参数做页内切换，不再跳独立页面 -->
+        <NuxtLink class="ar-tab" :class="{ 'is-active': isAnn }" :to="{ path: '/article', query: { tab: 'announcements' } }">商城公告</NuxtLink>
         <NuxtLink
           v-for="c in clist"
           :key="c.id"
           class="ar-tab"
-          :class="{ 'is-active': cid === c.id }"
+          :class="{ 'is-active': !isAnn && cid === c.id }"
           :to="`/article?cid=${c.id}`"
         >{{ c.name }}</NuxtLink>
       </nav>
 
-      <div class="ar-layout">
-        <!-- 主栏：骨架、失败态、空态与正常列表四选一 -->
+      <div class="ar-layout" :class="{ 'is-single': isAnn }">
+        <!-- 主栏：商城公告标签与资讯列表二选一，各自内部再分骨架/失败/空态/正常 -->
         <main class="ar-main">
-          <template v-if="loading">
+          <!-- 商城公告：页内标签，数据走公告接口 -->
+          <template v-if="isAnn">
+            <div v-if="aloading" class="ar-skeleton">
+              <div v-for="i in 5" :key="i" class="ar-ann-skeleton" />
+            </div>
+
+            <template v-else-if="afailed">
+              <div class="ar-state">
+                <p class="ar-state__title">公告暂时加载失败</p>
+                <p class="ar-state__desc">请稍后刷新页面重试。</p>
+                <button class="ar-state__btn" type="button" @click="void loadAnn()">重新加载</button>
+              </div>
+            </template>
+
+            <template v-else-if="!alist.length">
+              <div class="ar-state">
+                <p class="ar-state__title">暂无公告</p>
+                <p class="ar-state__desc">平台动态、系统维护与活动通知会在这里发布。</p>
+              </div>
+            </template>
+
+            <template v-else>
+              <!-- 公告列表：标题优先，日期右侧弱化 -->
+              <div class="ar-annlist">
+                <article v-for="a in alist" :key="a.id" class="ar-annitem">
+                  <NuxtLink class="ar-annlink" :to="`/promo/announcements/${a.id}`">
+                    <span class="ar-annmain">
+                      <span class="ar-anntitle">
+                        <em v-if="a.is_top" class="ar-badge">置顶</em>
+                        <span class="ar-annname" :title="a.title">{{ a.title }}</span>
+                      </span>
+                      <span v-if="a.summary" class="ar-annsum">{{ a.summary }}</span>
+                    </span>
+                    <time class="ar-anndate">{{ dateOf(a.create_time) }}</time>
+                  </NuxtLink>
+                </article>
+              </div>
+
+              <nav v-if="annoLastPage > 1" class="ar-pager" aria-label="分页">
+                <button class="ar-pager__btn" type="button" :disabled="page <= 1" @click="go(page - 1)">上一页</button>
+                <NuxtLink
+                  v-for="p in pageList"
+                  :key="p"
+                  class="ar-pager__num"
+                  :class="{ 'is-active': p === page }"
+                  :to="{ query: { ...route.query, page: p } }"
+                >{{ p }}</NuxtLink>
+                <button class="ar-pager__btn" type="button" :disabled="page >= annoLastPage" @click="go(page + 1)">下一页</button>
+              </nav>
+            </template>
+          </template>
+
+          <template v-else-if="loading">
             <div class="ar-skeleton">
               <div v-for="i in 5" :key="i" class="ar-skeleton__row">
                 <div class="ar-skeleton__thumb"></div>
@@ -93,8 +147,8 @@
           </template>
         </main>
 
-        <!-- 侧栏：搜索、热门榜与最新发布，桌面端随页面滚动吸附 -->
-        <aside class="ar-side">
+        <!-- 侧栏：搜索、热门榜与最新发布，桌面端随页面滚动吸附；公告标签下隐藏 -->
+        <aside v-if="!isAnn" class="ar-side">
           <section class="ar-search">
             <label class="ar-search__label" for="ar-search-input">站内搜索</label>
             <div class="ar-search__box" :class="{ 'is-focus': searchFocus }">
@@ -144,6 +198,8 @@
 const route = useRoute()
 // 取路由实例，用于切页与提交搜索
 const router = useRouter()
+// 是否处于「商城公告」标签：query.tab=announcements 表示页内切到公告，而不是跳独立页面
+const isAnn = computed(() => route.query.tab === 'announcements')
 // 当前分类，0 表示全部分类
 const cid = computed(() => Number(route.query.cid || 0))
 // 当前页码，缺省为第一页
@@ -172,6 +228,14 @@ const nlist = ref<any[]>([])
 const adv = ref<any[]>([])
 // 总页数，决定分页器是否显示
 const lastPage = ref(1)
+// 公告列表数据，公告标签下使用
+const alist = ref<any[]>([])
+// 公告总页数，控制公告分页器是否出现
+const annoLastPage = ref(1)
+// 公告是否正在加载，用于显示骨架屏
+const aloading = ref(false)
+// 公告接口是否失败，区分加载失败和暂无公告
+const afailed = ref(false)
 // 广告图是否加载失败，失败后回退默认图
 const adFail = ref(false)
 // 每条资讯封面的失败标记，key 为文章 id
@@ -180,8 +244,8 @@ const imgFail = ref<Record<number, boolean>>({})
 const adImage = computed(() => (!adFail.value && adv.value[0]?.pic) || defaultAd)
 // 计算分页器上显示的页码，最多展示 7 个连续页码
 const pageList = computed<number[]>(() => {
-  // 总页数至少为 1，避免算出空数组
-  const last = lastPage.value || 1
+  // 公告标签用公告总页数，其余标签用资讯总页数；至少为 1 避免算出空数组
+  const last = (isAnn.value ? annoLastPage.value : lastPage.value) || 1
   // 当前页码，接口可能返回超出范围的页码
   const cur = page.value
   // 先以当前页往前留 3 页，让当前页靠左显示
@@ -251,10 +315,42 @@ async function load() {
     loading.value = false
   }
 }
+// dateOf：把接口返回的日期时间字符串截成 YYYY-MM-DD，公告列表只显示到天
+function dateOf(v: any): string {
+  // 先转字符串，防止接口返回 null/数字时截取出错
+  const s = String(v || '')
+  // 至少 10 位才算有效日期，否则返回空串不显示
+  return s.length >= 10 ? s.slice(0, 10) : ''
+}
+// loadAnn：切到商城公告标签时加载公告列表；页码沿用 route.query.page，与公告独立页口径一致
+async function loadAnn() {
+  // 请求前打开骨架屏
+  aloading.value = true
+  // 请求前清掉上次的失败提示
+  afailed.value = false
+  try {
+    // 公告接口每页 10 条
+    const d = await apiGet<any>('/api/webAnnouncement/index', { page: page.value, pageSize: 10 })
+    // 写回公告列表，接口没返回给空数组
+    alist.value = d.list || []
+    // 写回总页数，接口没给时按 1 页兜底
+    annoLastPage.value = Number(d.total_pages || 1)
+  } catch {
+    // 失败时清空列表，避免展示上一次的旧数据
+    alist.value = []
+    // 标记失败态，模板显示重新加载按钮
+    afailed.value = true
+  } finally {
+    // 无论成功失败都关闭骨架屏
+    aloading.value = false
+  }
+}
 // 切页时保留原有查询参数，只替换页码
 function go(p: number) {
+  // 当前生效的总页数：公告标签用公告总页数，其余用资讯总页数
+  const last = (isAnn.value ? annoLastPage.value : lastPage.value) || 1
   // 越界页码直接忽略，防止接口返回空列表
-  if (p < 1 || p > (lastPage.value || 1)) return
+  if (p < 1 || p > last) return
   // 用新页码生成路由，cid 与 word 从当前路由继承
   router.push({ query: { ...route.query, page: p } })
   // 切页后回到列表顶部，避免停在上一页底部
@@ -270,17 +366,20 @@ function search() {
 }
 // 页面标题沿用旧版，避免 SEO 波动
 useHead({ title: '文章资讯 - 电子元器件之家' })
-// SSR 首屏直接取数，保证搜索引擎拿到完整列表
+// SSR 首屏先拉资讯：分类标签（行业新闻等）和侧栏数据都要靠它，公告标签也要用它渲染顶部胶囊
 await load()
-// 路由查询变化后重新取数，覆盖分类、搜索和分页
+// 首屏直接落在公告标签时再补拉公告列表
+if (isAnn.value) await loadAnn()
+// 路由查询变化后重新取数，覆盖标签切换、分类、搜索和分页
 watch(
   // 只监听 query，避免 hash 变化触发多余请求
   () => route.query,
   () => {
     // 同步搜索框，防止浏览器后退时输入框与结果不一致
     word.value = String(route.query.word || '')
-    // 用新参数重新加载列表
-    void load()
+    // 公告标签切公告数据，其余标签切资讯数据
+    if (isAnn.value) void loadAnn()
+    else void load()
   }
 )
 </script>
@@ -388,6 +487,10 @@ watch(
   gap: 24px;
   align-items: start;
 }
+/* 公告标签没有侧栏，切回单列避免右侧留空 */
+.ar-layout.is-single {
+  grid-template-columns: minmax(0, 1fr);
+}
 .ar-main {
   min-width: 0;
 }
@@ -491,6 +594,81 @@ watch(
 }
 .ar-meta .num {
   font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 商城公告列表（页内标签） ---------- */
+.ar-annlist {
+  padding: 0 22px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-lg);
+  background: var(--c-card);
+  box-shadow: var(--sh-soft);
+}
+.ar-annitem + .ar-annitem {
+  border-top: 1px dashed var(--c-line-2);
+}
+.ar-annlink {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 0;
+  color: inherit;
+  text-decoration: none;
+  transition: var(--ease);
+}
+.ar-annmain {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.ar-anntitle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.ar-anntitle .ar-badge {
+  flex: 0 0 auto;
+  font-style: normal;
+}
+.ar-annname {
+  overflow: hidden;
+  color: var(--c-ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transition: var(--ease);
+}
+.ar-annlink:hover .ar-annname {
+  color: var(--c-accent);
+}
+.ar-annsum {
+  overflow: hidden;
+  color: var(--c-label);
+  font-size: 12.5px;
+  line-height: 1.6;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ar-anndate {
+  flex: 0 0 auto;
+  color: var(--c-label);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.ar-ann-skeleton {
+  height: 58px;
+  border-radius: var(--r-xs);
+  background: linear-gradient(100deg, var(--c-line-2) 20%, var(--c-bg) 42%, var(--c-line-2) 64%);
+  background-size: 220% 100%;
+  animation: ar-shimmer 1.4s ease-in-out infinite;
+}
+.ar-ann-skeleton + .ar-ann-skeleton {
+  margin-top: 10px;
 }
 
 /* ---------- 分页 ---------- */
@@ -782,8 +960,19 @@ watch(
     background: linear-gradient(90deg, rgba(11, 31, 51, 0.68) 0%, rgba(11, 31, 51, 0.42) 58%, rgba(11, 31, 51, 0.05) 100%);
   }
   .ar-list,
-  .ar-skeleton {
+  .ar-skeleton,
+  .ar-annlist {
     padding: 0 14px;
+  }
+  .ar-annlink {
+    gap: 10px;
+    padding: 14px 0;
+  }
+  .ar-annname {
+    font-size: 14px;
+  }
+  .ar-annsum {
+    display: none;
   }
   .ar-entry,
   .ar-skeleton__row {
@@ -807,6 +996,9 @@ watch(
 @media (prefers-reduced-motion: reduce) {
   .ar-entry__pic img {
     transition: none;
+  }
+  .ar-ann-skeleton {
+    animation: none;
   }
   .ar-skeleton__thumb,
   .ar-skeleton__lines span {

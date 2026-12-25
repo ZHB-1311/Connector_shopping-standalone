@@ -9,9 +9,7 @@
     </div>
 
     <div class="container pr-wrap">
-      <!-- 商城公告：时效信息放在最上方 -->
-      <AnnouncementBoard class="pr-notice" :items="annList" :total="annTotal" />
-
+      <!-- 新款商品模块（已注释停用，改由下方宣传栏卡片展示）
       <section class="pr-sec">
         <header class="pr-sec__hd">
           <h1 class="pr-sec__ttl">新款商品</h1>
@@ -21,7 +19,9 @@
         <NewGoodsRail v-if="list.length" :items="list" />
         <p v-else class="pr-empty">暂无新款商品</p>
       </section>
+      -->
 
+      <!-- 热卖商品模块（已注释停用，改由下方宣传栏卡片展示）
       <section class="pr-sec">
         <header class="pr-sec__hd">
           <h2 class="pr-sec__ttl">热卖商品</h2>
@@ -31,6 +31,18 @@
         <HotGoodsGrid v-if="hotList.length" :items="hotList" />
         <p v-else class="pr-empty">暂无热卖商品</p>
       </section>
+      -->
+
+      <!-- 宣传栏卡片：后台「宣传栏管理」维护，一排 3 个大卡片 -->
+      <section class="pr-sec">
+        <!-- 列表区 -->
+        <div v-if="promoList.length" class="pr-promo-grid">
+          <!-- 每条宣传数据渲染一张 PromoCard（ProductTile 同版式，尺寸约 3 倍） -->
+          <PromoCard v-for="p in promoList" :key="p.id" :promo="p" />
+        </div>
+        <!-- 没有数据时的空态 -->
+        <p v-else class="pr-empty">暂无宣传内容</p>
+      </section>
     </div>
   </div>
 </template>
@@ -38,24 +50,19 @@
 <script setup lang="ts">
 useHead({
   title: '宣传栏 - 电子元器件之家',
-  meta: [{ name: 'description', content: '宣传栏 · 商城公告、新款商品与热卖商品，原厂直供，现货速发。' }]
+  meta: [{ name: 'description', content: '宣传栏 · 原厂直供，现货速发。' }]
 })
 
+// 页面首屏数据：请求后台维护的宣传栏卡片列表
 const { data } = await useAsyncData('promo-center', async () => {
-  const [goods, ann, hot] = await Promise.all([
-    apiGet<any>('/api/webPromo/index', { limit: 60 }).catch(() => null),
-    apiGet<any>('/api/webAnnouncement/index', { page: 1, pageSize: 6 }).catch(() => null),
-    apiGet<any>('/api/webPromo/hotGoods', { limit: 24 }).catch(() => null)
-  ])
-  return { goods, ann, hot }
+  // 宣传栏卡片接口：取前 60 条，失败时给 null 由模板显示空态
+  const promo = await apiGet<any>('/api/webPromo/promo', { limit: 60 }).catch(() => null)
+  // 包成对象返回，模板/computed 通过 data.value.promo 取值
+  return { promo }
 })
 
-const list = computed<any[]>(() => data.value?.goods?.list || [])
-const total = computed(() => Number(data.value?.goods?.total || 0))
-const annList = computed<any[]>(() => data.value?.ann?.list || [])
-const annTotal = computed(() => Number(data.value?.ann?.total || 0))
-const hotList = computed<any[]>(() => data.value?.hot?.list || [])
-const hotTotal = computed(() => Number(data.value?.hot?.total || 0))
+// 宣传栏卡片列表，接口没返回时给空数组
+const promoList = computed<any[]>(() => data.value?.promo?.list || [])
 </script>
 
 <style scoped>
@@ -93,9 +100,6 @@ const hotTotal = computed(() => Number(data.value?.hot?.total || 0))
 
 .pr-wrap {
   margin-top: 20px;
-}
-.pr-notice {
-  margin-bottom: 16px;
 }
 
 /* ---------- 模块 ---------- */
@@ -142,9 +146,24 @@ const hotTotal = computed(() => Number(data.value?.hot?.total || 0))
   text-align: center;
 }
 
+/* 宣传栏卡片网格：一排 3 个，窄屏降为 2 列 / 1 列 */
+.pr-promo-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+
+@media (max-width: 1100px) {
+  .pr-promo-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 @media (max-width: 760px) {
   .pr-sec {
     padding: 18px;
+  }
+  .pr-promo-grid {
+    grid-template-columns: 1fr;
   }
 }
 </style>

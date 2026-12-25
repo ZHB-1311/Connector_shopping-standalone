@@ -40,36 +40,22 @@
       </header>
 
       <div v-if="error" class="pr-empty">加载失败，请稍后重试</div>
+      <!-- 库存站风格卡片：每行 5 张，整卡可点进详情 -->
       <div v-else-if="list.length" class="pr-cards">
         <article v-for="p in list" :key="p.id" class="pr-card">
-          <div class="pr-card__top">
-            <div class="pr-card__id">
-              <span class="pr-card__tag">{{ activeTab === 'supply' ? '现货供应' : '匿名采购' }}</span>
-              <strong>{{ activeTab === 'supply' ? (p.supplier_name || p.name || '供应商') : p.publisher_display_name }}</strong>
+          <NuxtLink class="pr-card__link" :to="cardLink(p)" target="_blank">
+            <div class="pr-card__user">
+              <span class="pr-card__avatar"><img :src="AVATAR_URL" alt="" /></span>
+              <span class="pr-card__name">{{ cardName(p) }}</span>
+              <span class="pr-card__date">{{ cardDate(p) }}</span>
             </div>
-            <p class="pr-card__region">{{ activeTab === 'supply' ? '发货地' : '收货地' }}：{{ activeTab === 'supply' ? supplyRegion(p) : (p.region_text || '按 IP 属地') }}</p>
-          </div>
-          <div class="pr-card__body">
-            <h3 class="pr-card__ttl">
-              <NuxtLink :to="activeTab === 'supply' ? `/supply/${p.id}` : `/purchase/${p.id}`" :title="p.title">{{ p.title }}</NuxtLink>
-            </h3>
-            <template v-if="activeTab === 'supply'">
-              <p class="pr-card__line">供应数量：<span>{{ supplyQty(p) }}</span></p>
-              <p class="pr-card__line">供应单价：<span>{{ Number(p.price) > 0 ? `¥${p.price}/${p.unit || '件'}` : '面议' }}</span></p>
-            </template>
-            <template v-else>
-              <p class="pr-card__line">采购总量：<span>{{ p.qty_text || '面议' }}</span></p>
-              <p class="pr-card__line">目标单价：<span>{{ p.unitprice_text || p.budget_text || '面议' }}</span></p>
-            </template>
-          </div>
-          <div class="pr-card__foot">
-            <p class="pr-card__date">发布时间：{{ fmtCardDate(p.creat_time) }}</p>
-            <span v-if="activeTab === 'purchase' && p.deadline_days !== null && p.deadline_days !== undefined" class="pr-card__state" :class="{ 'is-expired': p.deadline_expired }">{{ p.deadline_text }}</span>
-            <span v-else-if="activeTab === 'supply'" class="pr-card__state">有效期至：{{ (p.ctime || '').slice(0, 10) || '长期' }}</span>
-            <NuxtLink v-else-if="activeTab === 'purchase' && p.is_owner" class="pr-card__state is-link" to="/user/market/purchase">管理</NuxtLink>
-            <NuxtLink v-else-if="activeTab === 'purchase'" class="pr-card__state is-link" :to="`/purchase/${p.id}`">立即联系</NuxtLink>
-            <NuxtLink v-else class="pr-card__state is-link" :to="`/supply/${p.id}`">查看详情</NuxtLink>
-          </div>
+            <div class="pr-card__info">
+              <div v-for="(line, i) in cardLines(p)" :key="i" class="pr-card__line">{{ line }}</div>
+            </div>
+            <div class="pr-card__more">查看详情</div>
+          </NuxtLink>
+          <!-- 自己的求购给一个管理入口，放在右下角不挡住「查看详情」 -->
+          <NuxtLink v-if="activeTab === 'purchase' && p.is_owner" class="pr-card__manage" to="/user/market/purchase">管理</NuxtLink>
         </article>
       </div>
       <div v-else class="pr-empty">{{ loading ? '加载中…' : (activeTab === 'supply' ? '暂无供应信息' : '暂无开放的求购需求') }}</div>
@@ -84,25 +70,44 @@
 <script setup lang="ts">
 import { apiGet } from '~/composables/useApi'
 
+// AVATAR_URL：卡片默认头像，指向 public/img 下的本地 svg，不依赖外部站点
+const AVATAR_URL = '/img/avatar-default.svg'
+// route：读取 URL 上的 page / tab / 搜索条件，保证刷新不丢状态
 const route = useRoute()
+// router：切换页签、翻页、搜索时改写 URL 参数
 const router = useRouter()
+// page：当前页码，从 URL 的 page 参数取，非法值兜底为 1
 const page = computed(() => Math.max(1, Number(route.query.page || 1)))
+// list：当前页的数据列表
 const list = ref<any[]>([])
+// total：当前页签下的总条数
 const total = ref(0)
+// lastPage：总页数，用于分页组件
 const lastPage = ref(1)
+// loading：是否正在请求，控制「加载中…」和数字角标显示
 const loading = ref(false)
+// error：接口是否失败，失败时显示提示块
 const error = ref(false)
 // activeTab：当前页签，默认「求购需求」；URL 带 ?tab=supply 时为「最新供应」，刷新/后退都能保持状态
 const activeTab = computed(() => (route.query.tab === 'supply' ? 'supply' : 'purchase'))
 
+// form：搜索表单，初始值从 URL 参数回填
 const form = reactive({
+  // 关键词
   keyword: String(route.query.keyword || ''),
+  // 分类 id
   cid: String(route.query.cid || ''),
+  // 成色要求
   condition: String(route.query.condition || ''),
+  // 预算下限
   budget_min: String(route.query.budget_min || ''),
+  // 预算上限
   budget_max: String(route.query.budget_max || ''),
+  // 起始日期
   date_from: String(route.query.date_from || ''),
+  // 结束日期
   date_to: String(route.query.date_to || ''),
+  // 排序方式，默认最新
   sort: String(route.query.sort || 'new')
 })
 
@@ -193,9 +198,13 @@ function resetFilter() {
   // 供应页签只保留 tab=supply，求购页签回到无参地址
   router.push({ path: '/market', query: activeTab.value === 'supply' ? { tab: 'supply' } : {} })
 }
+// go：点分页时翻页；越界直接忽略，翻完滚回顶部
 function go(p: number) {
+  // 页码小于 1 或超过末页都不处理
   if (p < 1 || p > lastPage.value) return
+  // 把新页码写进 URL，保留其它参数
   router.push({ query: { ...route.query, page: p } })
+  // 只在浏览器端滚到顶部，SSR 没有 window
   if (import.meta.client) window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
@@ -214,75 +223,89 @@ function switchTab(tab: 'purchase' | 'supply') {
   // 跳回本页，由 watch(route.query) 触发重新取数
   router.push({ path: '/market', query })
 }
-// supplyRegion：把供应的省/市拼成发货地；缺省市时用详细地址兜底
-function supplyRegion(p: any) {
-  // 只取有值的省、市字段
-  const parts = [p.province, p.city].filter(Boolean)
-  // 有省市就拼接展示
-  if (parts.length) return parts.join(' ')
-  // 否则退回到地址字段，再不然显示按 IP 属地
-  return p.address || '按 IP 属地'
+
+// cardLink：整卡点击跳转地址；供应去 /supply/:id，求购去 /purchase/:id
+function cardLink(p: any) {
+  // 供应页签拼供应详情
+  if (activeTab.value === 'supply') return `/supply/${p.id}`
+  // 求购页签拼求购详情
+  return `/purchase/${p.id}`
 }
-// supplyQty：把供应数量与单位拼成展示文案；数量为 0 显示面议
-function supplyQty(p: any) {
-  // 数量大于 0 才拼单位
-  if (Number(p.num) > 0) return `${p.num}${p.unit || '件'}`
-  // 无有效数量返回面议
-  return '面议'
+// cardName：卡片左上角发布者名称；供应取供应商名，求购取脱敏后的发布者名
+function cardName(p: any) {
+  // 供应页签优先供应商名称，再退联系人，最后兜底「供应商」
+  if (activeTab.value === 'supply') return p.supplier_name || p.name || '供应商'
+  // 求购页签用后端算好的脱敏名称
+  return p.publisher_display_name || '采购员'
 }
-// fmtSupplyDate：供应表 creat_time 是日期字符串，求购表是秒级时间戳，这里两种都兼容
-function fmtSupplyDate(v: any) {
-  // 纯数字按原时间戳格式化函数处理
-  if (/^\d+$/.test(String(v || ''))) return fmtDate(v)
-  // 日期字符串直接截取 YYYY-MM-DD
+// cardDate：卡片右上角时间；求购是秒级时间戳转「xx 分钟前」，供应是日期字符串直接截取
+function cardDate(p: any) {
+  // 取发布时间字段，两张表都叫 creat_time
+  const v = p.creat_time
+  // 纯数字按秒级时间戳转相对时间
+  if (/^\d+$/.test(String(v || ''))) return relTime(v)
+  // 日期字符串取前 10 位 YYYY-MM-DD
   return String(v || '').slice(0, 10)
 }
-// fmtCardDate：卡片发布时间统一显示成「YYYY年MM月DD日」，兼容时间戳与日期字符串
-function fmtCardDate(v: any) {
-  // 纯数字说明是秒级时间戳
-  if (/^\d+$/.test(String(v || ''))) {
-    // 用时间戳构造日期对象
-    const d = new Date(Number(v) * 1000)
-    // 取年份
-    const y = d.getFullYear()
-    // 取月份并补零
-    const m = String(d.getMonth() + 1).padStart(2, '0')
-    // 取日期并补零
-    const day = String(d.getDate()).padStart(2, '0')
-    // 拼成中文日期
-    return `${y}年${m}月${day}日`
+// cardLines：卡片正文逐行文本；求购按明细拼「型号 数量 备注」，供应拼标题 / 型号数量 / 品牌 / 价格
+function cardLines(p: any): string[] {
+  // 收集最终要展示的每一行
+  const lines: string[] = []
+  // 供应页签：内容更偏商品信息
+  if (activeTab.value === 'supply') {
+    // 第一行放供应标题
+    if (p.title) lines.push(String(p.title))
+    // 数量大于 0 才拼单位，否则留空
+    const qty = Number(p.num) > 0 ? `${p.num}${p.unit || '个'}` : ''
+    // 型号和数量都有值时拼成「型号  数量」一行
+    if (p.sku || qty) lines.push([p.sku, qty].filter(Boolean).join('  '))
+    // 有品牌就单独一行展示
+    if (p.brand) lines.push(String(p.brand))
+    // 有价格显示单价，否则显示面议
+    lines.push(Number(p.price) > 0 ? `单价 ¥${p.price}/${p.unit || '件'}` : '价格面议')
+    // 供应内容拼完返回
+    return lines
   }
-  // 日期字符串先截取 YYYY-MM-DD
-  const s = String(v || '').slice(0, 10)
-  // 按短横线拆成年月日
-  const [y, m, day] = s.split('-')
-  // 三段齐全才返回中文日期，否则留空
-  return y && m && day ? `${y}年${m}月${day}日` : ''
+  // 求购页签：优先用后端给的 items 明细列表
+  const items = Array.isArray(p.items) ? p.items : []
+  // 逐条明细拼一行
+  for (const it of items) {
+    // 数量大于 0 才拼数字和单位
+    const qty = Number(it.qty) > 0 ? `${it.qty}${it.unit || p.unit || '个'}` : ''
+    // 型号、数量、备注按顺序拼，空值过滤掉
+    const parts = [it.model, qty, it.remark].filter(Boolean)
+    // 有内容才加进行数组
+    if (parts.length) lines.push(parts.join('  '))
+  }
+  // 没有明细结构（老数据 product 为空）时，用型号 + 数量兜底
+  if (!lines.length) {
+    // 数量文本为「面议」时不拼进型号行，保持和卡片其它行一致
+    const qty = p.qty_text && p.qty_text !== '面议' ? p.qty_text : ''
+    // 型号（没有就用商品名）+ 数量，空值过滤
+    const parts = [p.model || p.product_name, qty].filter(Boolean)
+    // 有型号/商品名就拼成一行
+    if (parts.length) lines.push(parts.join('  '))
+    // 都没有但标题非空时，用标题占一行，避免正文空白
+    else if (p.title) lines.push(String(p.title))
+  }
+  // 仍然没有内容就用标题兜底，避免卡片正文空白
+  if (!lines.length && p.title) lines.push(String(p.title))
+  // 返回最终的正文行
+  return lines
 }
-
-function conditionText(c: any) {
-  return { 1: '全新', 2: '二手', 3: '不限' }[Number(c)] || '不限'
-}
-function budgetText(p: any) {
-  const min = p.budget_min
-  const max = p.budget_max
-  if (min == null && max == null) return '预算面议'
-  if (min != null && max != null) return `¥${min}–${max}`
-  if (min != null) return `≥¥${min}`
-  return `≤¥${max}`
-}
-function fmtDate(ts: any) {
-  const n = Number(ts)
-  if (!n) return ''
-  const d = new Date(n * 1000)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
+// relTime：把秒级时间戳转成「xx 分钟前 / 小时前 / 天前」，对应库存站卡片右上角的时间样式
 function relTime(ts: any) {
+  // 转数字，非法值返回空串
   const n = Number(ts)
+  // 没有有效时间戳就不显示
   if (!n) return ''
+  // 用当前时间减发布时间得到秒差，负数按 0 处理
   const diff = Math.max(0, Math.floor(Date.now() / 1000) - n)
+  // 1 小时内显示分钟，至少显示 1 分钟前
   if (diff < 3600) return `${Math.max(1, Math.floor(diff / 60))} 分钟前`
+  // 1 天内显示小时
   if (diff < 86400) return `${Math.floor(diff / 3600)} 小时前`
+  // 超过 1 天显示天数
   return `${Math.floor(diff / 86400)} 天前`
 }
 
@@ -293,17 +316,20 @@ useHead({
   // 列表页不进搜索索引
   meta: [{ name: 'robots', content: 'noindex,follow' }]
 })
+// 首次进入页面先取一次数
 await load()
+// 路由 query 变化（翻页、切页签、搜索）时重新取数
 watch(() => route.query, load)
 </script>
 
 <style scoped>
+/* 页面底色对齐库存站：整块浅灰 #f6f6f6，让白色卡片浮出来 */
 .pr-page {
   padding-bottom: 40px;
-  background: var(--c-bg);
+  background: #f6f6f6;
 }
 .pr-bar {
-  background: var(--c-card);
+  background: #fff;
   border-bottom: 1px solid var(--c-line);
 }
 .pr-bar__in {
@@ -327,85 +353,67 @@ watch(() => route.query, load)
 .pr-wrap {
   padding-top: 16px;
 }
-/* ---------- Hero ---------- */
-.pr-hero {
-  position: relative;
+
+/* ---------- 顶部条：页签 + 搜索 + 发布 ---------- */
+.pr-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 36px;
-  margin-bottom: 16px;
-  padding: 30px 34px;
-  overflow: hidden;
-  border: 1px solid var(--c-line);
-  border-radius: var(--r-lg);
-  background:
-    radial-gradient(120% 180% at 100% 0%, rgba(10, 111, 214, 0.13), transparent 58%),
-    linear-gradient(135deg, var(--c-card) 30%, var(--c-accent-soft));
-  box-shadow: var(--sh-soft);
+  gap: 16px;
+  margin-bottom: 0;
+  padding: 13px 18px;
+  border: 0;
+  border-radius: 3px;
+  background: #fff;
+  box-shadow: none;
 }
-.pr-hero::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 5px;
-  background: linear-gradient(180deg, var(--c-accent), var(--c-accent-dark));
-}
-.pr-hero__main {
-  flex: 1 1 420px;
-  min-width: 0;
-}
-.pr-hero__eyebrow {
-  margin: 0 0 8px;
-  color: var(--c-accent);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: 0.2em;
-}
-.pr-hero__ttl {
+.pr-top__tabs {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin: 0 0 8px;
-  color: var(--c-ink);
-  font-size: var(--fs-xl);
-  font-weight: 800;
-  letter-spacing: -0.01em;
+  gap: 6px;
+  flex: 0 0 auto;
 }
-.pr-hero__badge {
-  padding: 3px 12px;
+.pr-top__tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: 0;
   border-radius: var(--r-pill);
-  background: var(--c-accent);
-  color: #fff;
+  background: transparent;
+  color: var(--c-muted);
+  font-family: inherit;
+  font-size: var(--fs-lg);
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: var(--ease);
+}
+.pr-top__tab:hover {
+  color: var(--c-accent);
+}
+.pr-top__tab.is-on {
+  background: var(--c-accent-soft);
+  color: var(--c-accent-dark);
+}
+.pr-top__badge {
+  padding: 2px 10px;
+  border-radius: var(--r-pill);
+  background: #fff;
+  color: var(--c-accent-dark);
   font-size: 12.5px;
   font-weight: 600;
-  letter-spacing: 0;
-}
-.pr-hero__sub {
-  margin: 0;
-  max-width: 620px;
-  color: var(--c-muted);
-  font-size: var(--fs-xs);
-  line-height: 1.7;
-}
-.pr-hero__side {
-  display: flex;
-  flex: 0 1 420px;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 300px;
 }
 .pr-srh {
   display: flex;
   align-items: center;
-  height: 46px;
+  flex: 1 1 auto;
+  max-width: 560px;
+  height: 40px;
+  margin-left: auto;
   padding: 0 4px 0 14px;
-  border: 1.5px solid var(--c-line);
+  border: 1px solid var(--c-line);
   border-radius: var(--r-pill);
-  background: var(--c-card);
+  background: #fff;
   transition: var(--ease);
 }
 .pr-srh:focus-within {
@@ -432,7 +440,7 @@ watch(() => route.query, load)
 }
 .pr-srh__btn {
   flex: 0 0 auto;
-  height: 36px;
+  height: 32px;
   padding: 0 20px;
   border: 0;
   border-radius: var(--r-pill);
@@ -446,16 +454,11 @@ watch(() => route.query, load)
 .pr-srh__btn:hover {
   background: var(--c-accent-dark);
 }
-.pr-hero__acts {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
 .pr-cta {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex: 0 0 auto;
   height: 40px;
   padding: 0 20px;
   border-radius: var(--r-pill);
@@ -474,442 +477,146 @@ watch(() => route.query, load)
   background: var(--c-accent-dark);
   transform: translateY(-1px);
 }
-.pr-cta--ghost {
-  border: 1px solid var(--c-line);
-  background: var(--c-card);
-  color: var(--c-ink-2);
-}
-.pr-cta--ghost:hover {
-  border-color: var(--c-accent);
-  background: var(--c-card);
-  color: var(--c-accent);
+@media (max-width: 860px) {
+  .pr-top {
+    flex-wrap: wrap;
+  }
+  .pr-top .pr-srh {
+    max-width: none;
+    margin-left: 0;
+    order: 3;
+    flex-basis: 100%;
+  }
 }
 
-/* ---------- 筛选区 ---------- */
-.pr-tools {
-  margin-bottom: 16px;
-  padding: 18px 22px 16px;
-  border: 1px solid var(--c-line);
-  border-radius: var(--r-lg);
-  background: var(--c-card);
-  box-shadow: var(--sh-soft);
-}
-.pr-tools__hd {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.pr-tools__ttl {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  color: var(--c-ink);
-  font-size: var(--fs-sm);
-  font-weight: 700;
-}
-.pr-tools__ttl::before {
-  content: '';
-  width: 3px;
-  height: 15px;
-  border-radius: 2px;
-  background: var(--c-accent);
-}
-.pr-tools__toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--c-accent);
-  font-family: inherit;
-  font-size: var(--fs-xs);
-  cursor: pointer;
-}
-.pr-tools__toggle:hover {
-  background: var(--c-accent-soft);
-}
-.pr-tools__toggle svg {
-  width: 14px;
-  height: 14px;
-  transition: transform 0.2s ease;
-}
-.pr-tools__toggle svg.is-up {
-  transform: rotate(180deg);
-}
-.pr-cates {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 8px;
-  margin-top: 12px;
-  padding-bottom: 4px;
-  overflow-x: auto;
-  scrollbar-width: thin;
-}
-.pr-cates:not(.is-open) {
-  padding-right: 56px;
-}
-.pr-cates.is-open {
-  flex-wrap: wrap;
-  overflow-x: visible;
-}
-.pr-cates::-webkit-scrollbar {
-  height: 5px;
-}
-.pr-cates::-webkit-scrollbar-thumb {
-  border-radius: 3px;
-  background: var(--c-line);
-}
-.pr-chip {
-  flex: 0 0 auto;
-  padding: 6px 15px;
-  border: 1px solid var(--c-line);
-  border-radius: var(--r-pill);
-  background: var(--c-bg);
-  color: var(--c-muted);
-  font-family: inherit;
-  font-size: var(--fs-xs);
-  white-space: nowrap;
-  cursor: pointer;
-  transition: var(--ease);
-}
-.pr-chip:hover {
-  border-color: var(--c-accent);
-  color: var(--c-accent);
-}
-.pr-chip.is-on {
-  border-color: var(--c-accent);
-  background: var(--c-accent);
-  color: #fff;
-  font-weight: 600;
-}
-.pr-filters {
+/* ---------- 卡片网格：库存站 actuals-list 风格，一排 5 张 ---------- */
+.pr-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 14px 18px;
-  margin-top: 14px;
-  padding-top: 16px;
-  border-top: 1px dashed var(--c-line);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 20px;
+  padding-top: 20px;
 }
-.pr-field {
+.pr-card {
+  position: relative;
   display: flex;
-  flex-direction: column;
-  gap: 6px;
   min-width: 0;
+  border: 1px solid #fff;
+  border-radius: 3px;
+  background: #fff;
+  transition: all 0.1s linear;
 }
-.pr-field--wide {
-  grid-column: span 2;
+/* 悬停整卡描边变蓝，与库存站一致 */
+.pr-card:hover {
+  border-color: #1652f0;
 }
-.pr-field__lb {
-  color: var(--c-label);
-  font-size: 12.5px;
-  letter-spacing: 0.02em;
-}
-.pr-field select,
-.pr-field input {
-  width: 100%;
-  height: 38px;
-  padding: 0 10px;
-  border: 1px solid var(--c-line);
-  border-radius: var(--r-sm);
-  outline: none;
-  background: var(--c-card);
-  color: var(--c-ink-2);
-  font-family: inherit;
-  font-size: var(--fs-xs);
-}
-.pr-field select {
-  cursor: pointer;
-}
-.pr-field select:focus,
-.pr-field input:focus {
-  border-color: var(--c-accent);
-  box-shadow: 0 0 0 3px rgba(10, 111, 214, 0.08);
-}
-.pr-range {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.pr-range input {
-  flex: 1 1 0;
-  min-width: 0;
-}
-.pr-range__sep {
-  flex: 0 0 auto;
-  color: var(--c-label);
-}
-.pr-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--c-line);
-}
-.pr-count {
-  margin: 0;
-  color: var(--c-muted);
-  font-size: var(--fs-xs);
-}
-.pr-count b {
-  color: var(--c-accent-dark);
-}
-.pr-toolbar__right {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding-right: 56px;
-}
-.pr-sort {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--c-label);
-  font-size: 12.5px;
-}
-.pr-sort select {
-  height: 34px;
-  padding: 0 28px 0 10px;
-  border: 1px solid var(--c-line);
-  border-radius: var(--r-sm);
-  outline: none;
-  background: var(--c-card);
-  color: var(--c-ink-2);
-  font-family: inherit;
-  font-size: var(--fs-xs);
-  cursor: pointer;
-}
-.pr-sort select:focus {
-  border-color: var(--c-accent);
-}
-.pr-reset {
-  height: 34px;
-  padding: 0 16px;
-  border: 1px solid var(--c-line);
-  border-radius: var(--r-sm);
-  background: var(--c-card);
-  color: var(--c-muted);
-  font-family: inherit;
-  font-size: var(--fs-xs);
-  cursor: pointer;
-  transition: var(--ease);
-}
-.pr-reset:hover {
-  border-color: var(--c-accent);
-  color: var(--c-accent);
-}
-/* 横向图文列表（Card Grid → List Layout） */
-.pr-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.pr-row {
-  display: flex;
-  align-items: stretch;
-  gap: 18px;
-  padding: 16px 20px;
-  border: 1px solid var(--c-line);
-  border-radius: var(--r-md);
-  background: var(--c-card);
-  box-shadow: var(--sh-soft);
-  transition: var(--ease);
-}
-.pr-row:hover {
-  border-color: var(--c-accent);
-  box-shadow: var(--sh-soft-hover);
-}
-.pr-row__media {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 150px;
-  height: 112px;
-  overflow: hidden;
-  border: 1px solid var(--c-line-2);
-  border-radius: var(--r-sm);
-  background: var(--c-bg);
-  text-decoration: none;
-}
-.pr-row__media img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transition: transform 0.25s ease;
-}
-.pr-row:hover .pr-row__media img {
-  transform: scale(1.04);
-}
-.pr-row__noimg {
-  color: var(--c-label);
-  font-size: 12.5px;
-}
-.pr-row__main {
+.pr-card__link {
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 7px;
   min-width: 0;
-}
-.pr-row__hd {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 14px;
-}
-.pr-row__ttl {
-  margin: 0;
-  min-width: 0;
-  font-size: 16.5px;
-  font-weight: 700;
-  line-height: 1.45;
-}
-.pr-row__ttl a {
-  display: block;
-  overflow: hidden;
-  color: var(--c-ink);
-  text-decoration: none;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.pr-row__ttl a:hover {
-  color: var(--c-accent);
-}
-.pr-row__date {
-  flex: 0 0 auto;
-  color: var(--c-label);
-  font-size: 12.5px;
-  white-space: nowrap;
-}
-.pr-row__product {
-  margin: 0;
-  overflow: hidden;
-  color: var(--c-ink-2);
-  font-size: 13.5px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.pr-row__tags {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.pr-tag {
-  padding: 2px 10px;
-  border-radius: var(--r-pill);
-  background: var(--c-bg);
-  color: var(--c-muted);
-  font-size: 12.5px;
-  white-space: nowrap;
-}
-.pr-tag.is-source {
-  background: var(--c-green-soft);
-  color: var(--c-green);
-  font-weight: 600;
-}
-.pr-tag--budget {
-  background: rgba(233, 51, 35, 0.08);
-  color: var(--c-hot);
-  font-weight: 600;
-}
-.pr-row__desc {
-  display: -webkit-box;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  margin: 0;
-  color: var(--c-muted);
-  font-size: 13px;
-  line-height: 1.6;
-}
-.pr-row__ft {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: auto;
-  padding-top: 8px;
-  border-top: 1px dashed var(--c-line-2);
-}
-.pr-buyer {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--c-muted);
-  font-size: 13px;
-}
-.pr-buyer__tag {
-  padding: 1px 8px;
-  border-radius: var(--r-pill);
-  background: var(--c-line-2);
-  color: var(--c-label);
-  font-size: 11.5px;
-}
-.pr-row__manage {
-  margin-left: auto;
-  color: var(--c-accent);
-  font-size: 13px;
+  padding: 24px;
+  color: #666;
   text-decoration: none;
 }
-.pr-row__manage:hover {
-  text-decoration: underline;
+.pr-card__link:hover {
+  color: #2e3341;
 }
-.pr-row__side {
+/* 顶部一行：头像 + 名称 + 时间 */
+.pr-card__user {
   display: flex;
-  align-items: flex-end;
-  flex: 0 0 150px;
-  flex-direction: column;
-  justify-content: center;
-  gap: 6px;
-  padding-left: 18px;
-  border-left: 1px dashed var(--c-line-2);
-  text-align: right;
-}
-.pr-side__label {
-  color: var(--c-label);
+  align-items: center;
+  height: 24px;
+  margin-bottom: 20px;
   font-size: 12px;
+  line-height: 24px;
 }
-.pr-side__budget {
-  color: var(--c-price);
-  font-size: 17.5px;
-  font-weight: 800;
-  line-height: 1.2;
+.pr-card__avatar {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  margin-right: 5px;
+  overflow: hidden;
+  border-radius: 50%;
+}
+.pr-card__avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+}
+.pr-card__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: #666;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pr-card__date {
+  flex: 0 0 auto;
+  margin-left: 8px;
+  color: #999;
+  white-space: nowrap;
+}
+/* 正文：蓝色加粗，最多 8 行，超出裁掉 */
+.pr-card__info {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 8;
+  overflow: hidden;
+  max-height: 144px;
+  margin-bottom: 44px;
+  color: #1652f0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 18px;
   word-break: break-all;
 }
-.pr-row__btn {
-  display: inline-block;
-  margin-top: 4px;
-  padding: 8px 24px;
-  border-radius: var(--r-pill);
-  background: var(--c-accent);
+.pr-card__line {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* 底部居中「查看详情」胶囊：默认绿字浅边框，悬停整卡时蓝底白字 */
+.pr-card__more {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  width: 100px;
+  height: 30px;
+  margin-left: -50px;
+  border: 1px solid #e8ebef;
+  border-radius: 15px;
+  color: #2cb86a;
+  font-size: 14px;
+  line-height: 28px;
+  text-align: center;
+}
+.pr-card:hover .pr-card__more {
+  border-color: #1652f0;
+  background: #1652f0;
   color: #fff;
-  font-size: 13.5px;
-  font-weight: 600;
+}
+/* 自己的求购在右下角补一个「管理」链接 */
+.pr-card__manage {
+  position: absolute;
+  right: 24px;
+  bottom: 24px;
+  z-index: 2;
+  color: var(--c-accent);
+  font-size: 12px;
+  line-height: 30px;
   text-decoration: none;
-  transition: var(--ease);
 }
-.pr-row__btn:hover {
-  background: var(--c-accent-dark);
-}
-.pr-row__btn.is-manage {
-  border: 1px solid var(--c-line);
-  background: transparent;
-  color: var(--c-muted);
+.pr-card__manage:hover {
+  text-decoration: underline;
 }
 .pr-empty {
+  margin-top: 20px;
   padding: 80px 0;
-  border: 1px solid var(--c-line);
-  border-radius: var(--r-md);
-  background: var(--c-card);
+  border-radius: 3px;
+  background: #fff;
   color: var(--c-label);
   font-size: 14px;
   text-align: center;
@@ -919,234 +626,24 @@ watch(() => route.query, load)
   justify-content: center;
   margin-top: 24px;
 }
-@media (max-width: 900px) {
-  .pr-hero {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 22px;
-    padding: 24px;
-  }
-  .pr-hero__main {
-    flex: 0 0 auto;
-  }
-  .pr-hero__side {
-    flex: 0 0 auto;
-    min-width: 0;
-  }
-  .pr-field--wide {
-    grid-column: span 1;
-  }
-  .pr-row {
-    flex-wrap: wrap;
-    gap: 12px;
-    padding: 14px;
-  }
-  .pr-row__media {
-    flex-basis: 112px;
-    height: 88px;
-  }
-  .pr-row__main {
-    flex: 1 1 200px;
-  }
-  .pr-row__side {
-    flex: 1 1 100%;
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    padding: 10px 0 0;
-    border-left: 0;
-    border-top: 1px dashed var(--c-line-2);
-    text-align: left;
-  }
-  .pr-side__label {
-    display: none;
-  }
-  .pr-row__btn {
-    margin-top: 0;
-  }
-}
-@media (max-width: 640px) {
-  .pr-hero {
-    padding: 20px 18px;
-  }
-  .pr-hero__ttl {
-    flex-wrap: wrap;
-    font-size: var(--fs-lg);
-  }
-  .pr-tools {
-    padding: 16px 14px 14px;
-  }
-  .pr-toolbar__right {
-    width: 100%;
-    justify-content: space-between;
-    padding-right: 0;
-  }
-  .pr-row__ttl a {
-    white-space: normal;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-  }
-  .pr-row__date {
-    display: none;
-  }
-}
-.pr-row__items {
-  margin: 0 0 8px;
-  padding: 0;
-  list-style: none;
-}
-.pr-row__items li {
-  display: flex;
-  gap: 10px;
-  align-items: baseline;
-  color: var(--c-ink);
-  font-size: 13.5px;
-  line-height: 1.9;
-}
-.pr-row__item-model {
-  color: var(--c-accent);
-  font-weight: 600;
-  word-break: break-all;
-}
-.pr-row__item-qty {
-  color: var(--c-muted);
-  white-space: nowrap;
-}
-.pr-row__item-more {
-  color: var(--c-muted);
-  font-size: 12.5px;
-}
-</style>
-
-<style scoped>
-/* 顶部压成一行：标题 + 搜索 + 发布 */
-.pr-top { display: flex; align-items: center; gap: 16px; margin-bottom: 14px; padding: 13px 18px; border: 1px solid var(--c-line); border-radius: var(--r-md); background: var(--c-card); box-shadow: var(--sh-soft); }
-.pr-top__tabs { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
-.pr-top__tab { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--c-muted); font-family: inherit; font-size: var(--fs-lg); font-weight: 800; white-space: nowrap; cursor: pointer; transition: var(--ease); }
-.pr-top__tab:hover { color: var(--c-accent); }
-.pr-top__tab.is-on { background: var(--c-accent-soft); color: var(--c-accent-dark); }
-.pr-top__badge { padding: 2px 10px; border-radius: var(--r-pill); background: var(--c-card); color: var(--c-accent-dark); font-size: 12.5px; font-weight: 600; }
-.pr-top .pr-srh { flex: 1 1 auto; max-width: 560px; height: 40px; margin-left: auto; border: 1px solid var(--c-line) !important; border-radius: var(--r-pill) !important; padding: 0 4px 0 14px !important; background: var(--c-card) !important; }
-.pr-top .pr-srh__input { border: 0 !important; outline: none !important; box-shadow: none !important; height: 100% !important; padding: 0 10px !important; background: transparent !important; }
-.pr-top .pr-srh__btn { height: 32px !important; }
-.pr-top .pr-cta { flex: 0 0 auto; height: 40px; }
-@media (max-width: 860px) {
-  .pr-top { flex-wrap: wrap; }
-  .pr-top .pr-srh { max-width: none; margin-left: 0; order: 3; flex-basis: 100%; }
-}
-
-/* 卡片网格：四列，按截图还原浅灰头带、左对齐正文与右下状态 */
-.pr-cards {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
-.pr-card {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 282px;
-  overflow: hidden;
-  border: 1px solid var(--c-line);
-  border-radius: var(--r-md);
-  background: var(--c-card);
-}
-.pr-card__top {
-  padding: 14px 16px 12px;
-  border-bottom: 1px solid var(--c-line);
-  background: var(--c-bg);
-}
-.pr-card__id {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.pr-card__tag {
-  flex: 0 0 auto;
-  padding: 3px 9px;
-  border-radius: var(--r-xs);
-  background: var(--c-line-2);
-  color: var(--c-ink-2);
-  font-size: 12px;
-}
-.pr-card__id strong {
-  overflow: hidden;
-  color: var(--c-ink);
-  font-size: 14px;
-  font-weight: 700;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.pr-card__region {
-  overflow: hidden;
-  margin: 14px 0 0;
-  color: var(--c-muted);
-  font-size: 12.5px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.pr-card__body {
-  flex: 1 1 auto;
-  padding: 16px 16px 8px;
-}
-.pr-card__ttl {
-  margin: 0 0 18px;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.5;
-}
-.pr-card__ttl a {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  color: var(--c-ink);
-  text-decoration: none;
-}
-.pr-card__ttl a:hover {
-  color: var(--c-accent);
-}
-.pr-card__line {
-  margin: 0 0 10px;
-  color: var(--c-ink-2);
-  font-size: 14px;
-  line-height: 1.7;
-}
-.pr-card__line span {
-  color: var(--c-ink-2);
-}
-.pr-card__foot {
-  padding: 0 16px 14px;
-  text-align: right;
-}
-.pr-card__date {
-  margin: 0 0 8px;
-  color: var(--c-label);
-  font-size: 12.5px;
-}
-.pr-card__state {
-  color: var(--c-hot);
-  font-size: 12.5px;
-}
-.pr-card__state.is-expired {
-  color: var(--c-hot);
-}
-.pr-card__state.is-link {
-  color: var(--c-accent);
-  text-decoration: none;
-}
-.pr-card__state.is-link:hover {
-  text-decoration: underline;
-}
 @media (max-width: 1180px) {
-  .pr-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .pr-cards {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
-@media (max-width: 900px) {
-  .pr-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 960px) {
+  .pr-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
-@media (max-width: 560px) {
-  .pr-cards { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 720px) {
+  .pr-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 480px) {
+  .pr-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

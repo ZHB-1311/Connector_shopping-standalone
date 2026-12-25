@@ -371,3 +371,7 @@ Route::rule('order/cancel', 'order.Order/cancel');
 Route::rule('order/adjustFreightCreate', 'order.Order/adjustFreightCreate');
 Route::rule('order/adjustFreightList', 'order.Order/adjustFreightList');
 Route::rule('order/adjustFreightFinish', 'order.Order/adjustFreightFinish');
+Route::rule('promo/index', 'content.Promo/index');
+Route::rule('promo/add', 'content.Promo/add');
+Route::rule('promo/edit', 'content.Promo/edit');
+Route::rule('promo/del', 'content.Promo/del');

@@ -31,4 +31,12 @@ class WebPromo extends WebBase
     {
         return json(PromoService::hotGoods(input('param.')));
     }
+
+    /**
+     * 宣传栏卡片列表（后台 sp_promo 维护），前台宣传栏页面展示
+     */
+    public function promo()
+    {
+        return json(PromoService::promoList(input('param.')));
+    }
 }

@@ -25,33 +25,6 @@
         </div>
 
         <div class="in-hero__grid">
-          <div class="in-tile">
-            <span class="in-tile__k">当前积分</span>
-            <span class="in-tile__v num">{{ loggedIn ? integral : '******' }}</span>
-            <NuxtLink v-if="loggedIn" class="in-tile__link" to="/user/integral">查看记录 →</NuxtLink>
-            <NuxtLink v-else class="in-tile__link" :to="`/login?redirect=${encodeURIComponent('/integral')}`">登录后查看完整积分 →</NuxtLink>
-          </div>
-
-          <div class="in-tile">
-            <span class="in-tile__k">兑换记录</span>
-            <span class="in-tile__v in-tile__v--sm">我的兑换</span>
-            <NuxtLink class="in-tile__link" to="/user/order">立即查看 →</NuxtLink>
-          </div>
-
-          <div class="in-tile in-tile--sign">
-            <span class="in-tile__k">每日签到</span>
-            <span class="in-tile__v in-tile__v--sm">+10 积分</span>
-            <button
-              class="in-sign"
-              :class="{ 'is-done': !loggedIn || isq == 1 }"
-              type="button"
-              :disabled="!loggedIn || isq == 1"
-              @click="sign"
-            >
-              {{ !loggedIn ? '登录后签到' : isq == 1 ? '今日已签到' : '立即签到' }}
-            </button>
-          </div>
-
           <div class="in-tile in-tile--user">
             <template v-if="loggedIn">
               <span class="in-userrow">
@@ -77,6 +50,33 @@
                 <NuxtLink class="in-auth__reg" :to="`/register?redirect=${encodeURIComponent('/integral')}`">注册账号</NuxtLink>
               </div>
             </template>
+          </div>
+
+          <div class="in-tile in-tile--sign">
+            <span class="in-tile__k">每日签到</span>
+            <span class="in-tile__v in-tile__v--sm">+10 积分</span>
+            <button
+              class="in-sign"
+              :class="{ 'is-done': !loggedIn || isq == 1 }"
+              type="button"
+              :disabled="!loggedIn || isq == 1"
+              @click="sign"
+            >
+              {{ !loggedIn ? '登录后签到' : isq == 1 ? '今日已签到' : '立即签到' }}
+            </button>
+          </div>
+
+          <div class="in-tile">
+            <span class="in-tile__k">当前积分</span>
+            <span class="in-tile__v num">{{ loggedIn ? integral : '******' }}</span>
+            <NuxtLink v-if="loggedIn" class="in-tile__link" to="/user/integral">查看记录 →</NuxtLink>
+            <NuxtLink v-else class="in-tile__link" :to="`/login?redirect=${encodeURIComponent('/integral')}`">登录后查看完整积分 →</NuxtLink>
+          </div>
+
+          <div class="in-tile">
+            <span class="in-tile__k">兑换记录</span>
+            <span class="in-tile__v in-tile__v--sm">我的兑换</span>
+            <NuxtLink class="in-tile__link" to="/user/order">立即查看 →</NuxtLink>
           </div>
         </div>
       </header>
@@ -118,7 +118,7 @@
       <section class="in-sec">
         <header class="in-sec__hd">
           <h2 class="u-section-title">积分好礼</h2>
-          <span class="in-sec__hint">共 {{ list.length }} 件可兑换商品</span>
+          <span class="in-sec__hint">共 {{ total }} 件可兑换商品</span>
         </header>
 
         <div v-if="list.length" class="in-grid">
@@ -149,7 +149,10 @@
 
         <p v-else class="in-empty">暂无积分商品，敬请期待</p>
 
-        <div class="in-pagebar" v-html="pageHtml"></div>
+        <!-- 分页：用前端 Pagination 组件，避免后端 render 出的 /api 链接被反爬 403 -->
+        <footer v-if="lastPage > 1" class="in-pagebar">
+          <Pagination :page="page" :last-page="lastPage" @change="goPage" />
+        </footer>
       </section>
     </div>
 
@@ -254,9 +257,15 @@ const intv = computed(() => Number(route.query.int || 0))
 const order = computed(() => String(route.query.order || 'default'))
 const page = computed(() => Number(route.query.page || 1))
 
+// list：当前页的商品列表
 const list = ref<any[]>([])
+// clist：分类筛选项
 const clist = ref<any[]>([])
-const pageHtml = ref('')
+// lastPage：总页数，后端 paginate 返回 last_page，给 Pagination 组件用
+const lastPage = ref(1)
+// total：商品总件数，顶部「共 N 件」显示总数而不是当前页条数
+const total = ref(0)
+// isq：今日是否已签到（1 已签）
 const isq = ref(0)
 const integral = computed(() => user.value?.integral ?? 0)
 
@@ -267,22 +276,47 @@ const selectedAddress = ref<any>(null)
 /* 头像 404 时降级为昵称首字 */
 const avatarFail = ref(false)
 
+// load：按路由 query（分类/积分区间/排序/页码）请求积分商品列表，并刷新分页与筛选数据
 async function load() {
+  // 请求失败走 catch，避免整页白屏
   try {
+    // 调后端积分商品列表接口；page 会被 ThinkPHP paginate 自动识别
     const d = await apiGet<any>('/api/webIntegral/index', {
       cid: cid.value,
       int: intv.value,
       order: order.value,
       page: page.value
     })
+    // 后端返回 ThinkPHP 分页对象，含 data/total/last_page
     const p = d?.list
+    // 兼容分页对象与纯数组两种形态，取当前页商品
     list.value = p?.data || (Array.isArray(p) ? p : [])
-    pageHtml.value = d?.page || ''
+    // 记录总页数，供 Pagination 渲染页码
+    lastPage.value = Number(p?.last_page || 1)
+    // 记录总件数，标题旁显示「共 N 件」
+    total.value = Number(p?.total || list.value.length)
+    // 分类筛选项
     clist.value = d?.clist || []
+    // 今日签到状态
     isq.value = Number(d?.isq || 0)
   } catch {
+    // 接口异常时清空列表并重置分页，避免残留上一页数据
     list.value = []
+    lastPage.value = 1
+    total.value = 0
   }
+}
+
+// goPage：Pagination 点页码/跳页时触发，把页码写进路由 query 并保留现有筛选条件
+function goPage(p: number) {
+  // 复制当前 query，避免丢掉 cid/int/order
+  const query: any = { ...route.query }
+  // 第 1 页不写 page，保持 URL 干净
+  if (p <= 1) delete query.page
+  // 其它页写入 page，下面的 watch(route.query) 会触发 load 重新请求
+  else query.page = p
+  // 推路由（前端跳转，不刷新整页）
+  router.push({ query })
 }
 
 function changeOrder(e: Event) {
