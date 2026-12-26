@@ -29,6 +29,25 @@
           </div>
         </header>
 
+        <!-- 顶部大图展示：优先展示产品/需求图片，多图时可点击缩略图切换 -->
+        <section v-if="gallery.length" class="pd-card pd-gallery">
+          <div class="pd-gallery__stage">
+            <img :src="activePic" :alt="info.title || '求购图片'" />
+          </div>
+          <div v-if="gallery.length > 1" class="pd-gallery__thumbs">
+            <button
+              v-for="(src, idx) in gallery"
+              :key="idx"
+              type="button"
+              class="pd-gallery__thumb"
+              :class="{ 'is-on': src === activePic }"
+              @click="activePic = src"
+            >
+              <img :src="src" :alt="`图片 ${idx + 1}`" loading="lazy" />
+            </button>
+          </div>
+        </section>
+
         <section class="pd-card">
           <h2 class="pd-card__ttl">需求信息</h2>
           <table class="pd-table">
@@ -159,6 +178,29 @@ const itemPics = computed(() => {
   // 行级完全没有图时退回整体 pics，避免老数据图片不显示
   return rowPics.length ? rowPics : (Array.isArray(info.value?.pics) ? info.value.pics : [])
 })
+// gallery：汇总顶部大图区要展示的图片列表，兼容 itemPics 与接口 image 字段
+const gallery = computed<string[]>(() => {
+  // 优先用产品行汇总的 itemPics
+  if (itemPics.value.length) return itemPics.value
+  // 其次兜底接口直接返回的 image 字段
+  if (info.value?.image) return [String(info.value.image)]
+  // 都没有则返回空数组，模板自动隐藏大图区
+  return []
+})
+// activePic：当前大图展示的图片地址，默认第一张
+const activePic = ref('')
+// watch：图片列表变化时自动把主图重置为第一张，避免切页后显示旧图
+watch(
+  // 监听 gallery 变化
+  gallery,
+  // 拿到新列表后默认选中第一张
+  (arr) => {
+    // 有图选第一张，无图置空
+    activePic.value = arr[0] || ''
+  },
+  // 进入页面立即执行一次，保证首屏就有主图
+  { immediate: true }
+)
 
 // itemPic：取某一行的图片；新后端读行级 pic，未部署时按顺序兜底整体 pics
 function itemPic(it: any, i: number) {
@@ -332,6 +374,53 @@ await load()
   color: var(--c-ink);
   font-size: 15.5px;
   font-weight: 700;
+}
+/* ---------- 顶部大图展示 ---------- */
+.pd-gallery {
+  padding: 16px;
+}
+.pd-gallery__stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: min(460px, 60vh);
+  background: #fff;
+  border-radius: var(--r-sm, 4px);
+  overflow: hidden;
+}
+.pd-gallery__stage img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.pd-gallery__thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--c-line);
+}
+.pd-gallery__thumb {
+  width: 68px;
+  height: 68px;
+  padding: 4px;
+  border: 2px solid var(--c-line);
+  border-radius: var(--r-sm, 4px);
+  background: #fff;
+  cursor: pointer;
+  overflow: hidden;
+  transition: var(--ease);
+}
+.pd-gallery__thumb:hover,
+.pd-gallery__thumb.is-on {
+  border-color: var(--c-accent);
+}
+.pd-gallery__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 .pd-table {
   width: 100%;

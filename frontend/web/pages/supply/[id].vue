@@ -345,8 +345,18 @@ const uinfo = computed(() => data.value?.uinfo || null)
 const slist = computed<any[]>(() => data.value?.slist || [])
 const lists = computed<any[]>(() => data.value?.lists || [])
 const pics = computed<string[]>(() => {
-  const p = info.value?.pics
-  return Array.isArray(p) ? p : []
+  // 兼容空值 / 数组 / JSON 字符串（如 '["https://..."]'）/ 单张路径
+  let p = info.value?.pics
+  if (typeof p === 'string' && p.trim().startsWith('[')) {
+    try {
+      p = JSON.parse(p)
+    } catch {
+      return [p.trim()]
+    }
+  }
+  if (Array.isArray(p)) return p.filter(Boolean)
+  if (typeof p === 'string' && p.trim()) return [p.trim()]
+  return []
 })
 
 const activePic = ref('')

@@ -74,6 +74,20 @@
 
       <el-table v-if="tab !== 'clearance'" v-loading="loading" :data="list" border stripe :height="tab === 'purchase' ? 'calc(100vh - 370px)' : 'calc(100vh - 315px)'">
         <el-table-column prop="id" label="ID" width="80" />
+        <!-- 图片列：展示首图，点击可放大预览；无图显示占位，不留空白格 -->
+        <el-table-column label="图片" width="76" align="center">
+          <template #default="{ row }">
+            <el-image
+              v-if="row.image"
+              :src="row.image"
+              :preview-src-list="[row.image]"
+              preview-teleported
+              fit="contain"
+              class="mk-thumb"
+            />
+            <span v-else class="mk-thumb__empty">无</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="biz_type_text" label="类型" width="92">
           <template #default="{ row }"><el-tag size="small" :type="row.biz_type === 'sale' ? 'primary' : 'success'">{{ row.biz_type_text }}</el-tag></template>
         </el-table-column>
@@ -805,6 +819,8 @@ onMounted(() => {
 .goods-cell__img { width: 38px; height: 38px; object-fit: contain; border: 1px solid #eee; border-radius: 4px; }
 .goods-cell__name { font-size: 13.5px; color: #303133; line-height: 1.4; }
 .goods-cell__sku { font-size: 12.5px; color: #909399; }
+.mk-thumb { width: 44px; height: 44px; border: 1px solid #eee; border-radius: 4px; background: #fafafa; }
+.mk-thumb__empty { color: #c0c4cc; font-size: 12.5px; }
 .price { color: #e74c3c; font-weight: 700; margin-right: 8px; }
 .price-old { color: #909399; text-decoration: line-through; font-size: 12.5px; }
 .switches { display: flex; gap: 10px; flex-wrap: wrap; }

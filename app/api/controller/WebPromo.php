@@ -39,4 +39,12 @@ class WebPromo extends WebBase
     {
         return json(PromoService::promoList(input('param.')));
     }
+
+    /**
+     * 宣传栏详情：单条，图片为原图，供 /promo/:id 详情页使用
+     */
+    public function detail()
+    {
+        return json(PromoService::promoDetail(input('param.')));
+    }
 }

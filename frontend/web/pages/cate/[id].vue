@@ -733,9 +733,9 @@ const sortOptions = [
 /* 筛选标签（点击=按该标记筛选，再次点击取消） */
 const tagFilters = [
   { name: 'is_recommend', label: '推荐' },
-  { name: 'is_new', label: '新品' },
+  { name: 'is_new', label: '新品发布' },
   { name: 'is_free', label: '免费赠送' },
-  { name: 'is_discount', label: '促销打折' }
+  { name: 'is_discount', label: '降价促销' }
 ]
 
 // 属性筛选：URL 里以 attr=itemId:v1|v2,itemId2:v3 形式保存（同参数多值=OR）

@@ -167,7 +167,7 @@ const SORTS = [
   // 推荐：按 is_recommend 标记过滤排序
   { key: 'is_recommend', label: '推荐' },
   // 新品：按 is_new 标记过滤排序
-  { key: 'is_new', label: '新品' }
+  { key: 'is_new', label: '新品发布' }
 ]
 
 // cidNum：当前类目 id，兼容店铺首页旧链接的 cate_id 参数

@@ -39,26 +39,65 @@
         </NuxtLink>
       </header>
 
-      <div v-if="error" class="pr-empty">加载失败，请稍后重试</div>
-      <!-- 库存站风格卡片：每行 5 张，整卡可点进详情 -->
-      <div v-else-if="list.length" class="pr-cards">
-        <article v-for="p in list" :key="p.id" class="pr-card">
-          <NuxtLink class="pr-card__link" :to="cardLink(p)" target="_blank">
-            <div class="pr-card__user">
-              <span class="pr-card__avatar"><img :src="AVATAR_URL" alt="" /></span>
-              <span class="pr-card__name">{{ cardName(p) }}</span>
-              <span class="pr-card__date">{{ cardDate(p) }}</span>
-            </div>
-            <div class="pr-card__info">
-              <div v-for="(line, i) in cardLines(p)" :key="i" class="pr-card__line">{{ line }}</div>
-            </div>
-            <div class="pr-card__more">查看详情</div>
-          </NuxtLink>
-          <!-- 自己的求购给一个管理入口，放在右下角不挡住「查看详情」 -->
-          <NuxtLink v-if="activeTab === 'purchase' && p.is_owner" class="pr-card__manage" to="/user/market/purchase">管理</NuxtLink>
-        </article>
+      <!-- 主体两栏：左侧 4 列商品风格卡片 + 右侧按发布时间排序的排行榜 -->
+      <div class="pr-layout">
+        <div class="pr-main">
+          <div v-if="error" class="pr-empty">加载失败，请稍后重试</div>
+          <!-- 商品卡片风格：上图下内容，每行 4 张，整卡可点进详情 -->
+          <div v-else-if="list.length" class="pr-cards">
+            <article v-for="p in list" :key="p.id" class="pr-card">
+              <NuxtLink class="pr-card__link" :to="cardLink(p)" target="_blank">
+                <!-- 上方图片区 -->
+                <div class="pr-card__pic">
+                  <img v-if="cardImage(p)" :src="cardImage(p)" :alt="cardLines(p)[0] || '供应求购图片'" loading="lazy" />
+                  <span v-else class="pr-card__noimg">暂无图片</span>
+                  <span class="pr-card__tag">{{ activeTab === 'supply' ? '供应' : '求购' }}</span>
+                </div>
+                <!-- 下方内容区 -->
+                <div class="pr-card__bd">
+                  <div class="pr-card__info">
+                    <div v-for="(line, i) in cardLines(p)" :key="i" class="pr-card__line">{{ line }}</div>
+                  </div>
+                  <div class="pr-card__foot">
+                    <span class="pr-card__user">
+                      <span class="pr-card__avatar"><img :src="AVATAR_URL" alt="" /></span>
+                      <span class="pr-card__name">{{ cardName(p) }}</span>
+                    </span>
+                    <span class="pr-card__date">{{ cardDate(p) }}</span>
+                  </div>
+                </div>
+              </NuxtLink>
+              <!-- 自己的求购给一个管理入口，放在右上角不挡住图片与文字 -->
+              <NuxtLink v-if="activeTab === 'purchase' && p.is_owner" class="pr-card__manage" to="/user/market/purchase">管理</NuxtLink>
+            </article>
+          </div>
+          <div v-else class="pr-empty">{{ loading ? '加载中…' : (activeTab === 'supply' ? '暂无供应信息' : '暂无开放的求购需求') }}</div>
+        </div>
+
+        <!-- 右侧排行榜：按发布时间倒序展示前 12 条 -->
+        <aside class="pr-rank">
+          <div class="pr-rank__hd">
+            <h2 class="pr-rank__ttl">最新发布榜</h2>
+            <span class="pr-rank__sub">{{ activeTab === 'supply' ? '供应' : '求购' }}</span>
+          </div>
+          <ol v-if="rankList.length" class="pr-rank__list">
+            <li v-for="(item, idx) in rankList" :key="item.id" class="pr-rank__item">
+              <NuxtLink class="pr-rank__link" :to="cardLink(item)" target="_blank">
+                <span class="pr-rank__num" :class="{ 'is-top': idx < 3 }">{{ idx + 1 }}</span>
+                <span class="pr-rank__thumb">
+                  <img v-if="cardImage(item)" :src="cardImage(item)" :alt="cardLines(item)[0] || ''" loading="lazy" />
+                  <span v-else class="pr-rank__noimg">无图</span>
+                </span>
+                <span class="pr-rank__meta">
+                  <span class="pr-rank__name">{{ cardLines(item)[0] || item.title || '查看详情' }}</span>
+                  <span class="pr-rank__date">{{ cardDate(item) }}</span>
+                </span>
+              </NuxtLink>
+            </li>
+          </ol>
+          <div v-else class="pr-rank__empty">暂无排行数据</div>
+        </aside>
       </div>
-      <div v-else class="pr-empty">{{ loading ? '加载中…' : (activeTab === 'supply' ? '暂无供应信息' : '暂无开放的求购需求') }}</div>
 
       <footer v-if="lastPage > 1" class="pr-pager">
         <Pagination :page="page" :last-page="lastPage" @change="go" />
@@ -223,6 +262,49 @@ function switchTab(tab: 'purchase' | 'supply') {
   // 跳回本页，由 watch(route.query) 触发重新取数
   router.push({ path: '/market', query })
 }
+
+// cardImage：取卡片封面图；兼容求购 image、供应 pic，以及 pics 为数组或 JSON 字符串的情况
+function cardImage(p: any): string {
+  // 优先取求购的 image，其次取供应的 pic
+  const direct = String(p?.image || p?.pic || '').trim()
+  // 有直接字段就直接返回
+  if (direct) return direct
+  // 如果 pics 本身是 JSON 字符串（如 '["https://..."]'），先解析成数组
+  let pics = p?.pics
+  // 仅当 pics 是非空字符串时尝试 JSON.parse
+  if (typeof pics === 'string' && pics.trim()) {
+    // 解析失败时按单张路径兜底
+    try {
+      // 把 JSON 字符串转成数组或字符串
+      pics = JSON.parse(pics)
+    } catch {
+      // 不是 JSON 就直接当图片地址返回
+      return pics.trim()
+    }
+  }
+  // 如果是数组，取第一个非空元素
+  if (Array.isArray(pics)) return String(pics[0] || '').trim()
+  // 其它情况返回空串，模板显示「暂无图片」
+  return ''
+}
+// parseTime：把时间戳或日期字符串统一转成毫秒数字，供排行榜按发布时间排序
+function parseTime(v: any): number {
+  // 纯数字按秒级时间戳处理，乘以 1000 转毫秒
+  if (/^\d+$/.test(String(v || ''))) return Number(v) * 1000
+  // 日期字符串转时间戳，非法值兜底为 0
+  const ms = Date.parse(String(v || ''))
+  // 如果解析失败（NaN）就返回 0，避免排序异常
+  return Number.isNaN(ms) ? 0 : ms
+}
+// rankList：右侧排行榜数据，基于当前页列表按发布时间倒序取前 12 条
+const rankList = computed(() => {
+  // 先浅拷贝一份，避免 sort 直接修改原列表影响主网格顺序
+  return [...list.value]
+    // 按发布时间从新到旧排序
+    .sort((a, b) => parseTime(b.creat_time) - parseTime(a.creat_time))
+    // 最多展示 12 条
+    .slice(0, 12)
+})
 
 // cardLink：整卡点击跳转地址；供应去 /supply/:id，求购去 /purchase/:id
 function cardLink(p: any) {
@@ -416,15 +498,21 @@ watch(() => route.query, load)
   background: #fff;
   transition: var(--ease);
 }
+/* 聚焦态统一做在胶囊容器上：主色描边 + 柔和外环 */
 .pr-srh:focus-within {
   border-color: var(--c-accent);
-  box-shadow: 0 0 0 4px rgba(10, 111, 214, 0.1);
+  box-shadow: 0 0 0 3px rgba(10, 111, 214, 0.14);
+}
+/* 聚焦时放大镜图标同步高亮 */
+.pr-srh:focus-within .pr-srh__icon {
+  color: var(--c-accent);
 }
 .pr-srh__icon {
   flex: 0 0 auto;
   width: 17px;
   height: 17px;
   color: var(--c-label);
+  transition: color 0.2s ease;
 }
 .pr-srh__input {
   flex: 1 1 auto;
@@ -438,6 +526,12 @@ watch(() => route.query, load)
   font-family: inherit;
   font-size: var(--fs-xs);
 }
+/* 压掉全站 main.css 与 token-bridge.css 的 input 焦点框，避免胶囊内套方框 */
+.pr-srh .pr-srh__input:focus,
+.pr-srh .pr-srh__input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
 .pr-srh__btn {
   flex: 0 0 auto;
   height: 32px;
@@ -450,9 +544,21 @@ watch(() => route.query, load)
   font-size: var(--fs-xs);
   font-weight: 600;
   cursor: pointer;
+  outline: none;
+  transition: background-color 0.18s ease, transform 0.12s ease, box-shadow 0.18s ease;
 }
 .pr-srh__btn:hover {
   background: var(--c-accent-dark);
+}
+/* 按下时轻微缩放，松开回弹 */
+.pr-srh__btn:active {
+  transform: scale(0.96);
+}
+/* 点击后键盘/鼠标焦点态：只给柔和内白光晕，不画突兀外框 */
+.pr-srh .pr-srh__btn:focus,
+.pr-srh .pr-srh__btn:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.35);
 }
 .pr-cta {
   display: inline-flex;
@@ -489,53 +595,131 @@ watch(() => route.query, load)
   }
 }
 
-/* ---------- 卡片网格：库存站 actuals-list 风格，一排 5 张 ---------- */
-.pr-cards {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+/* ---------- 主体两栏：左 4 列卡片 + 右排行榜 ---------- */
+.pr-layout {
+  display: flex;
+  align-items: flex-start;
   gap: 20px;
   padding-top: 20px;
+}
+.pr-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* 卡片网格：每行 4 张，参考商品卡片视觉 */
+.pr-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
 }
 .pr-card {
   position: relative;
   display: flex;
+  flex-direction: column;
   min-width: 0;
-  border: 1px solid #fff;
-  border-radius: 3px;
-  background: #fff;
-  transition: all 0.1s linear;
+  overflow: hidden;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-md);
+  background: var(--c-card);
+  box-shadow: var(--sh-soft);
+  transition: var(--ease);
 }
-/* 悬停整卡描边变蓝，与库存站一致 */
 .pr-card:hover {
-  border-color: #1652f0;
+  border-color: var(--c-accent);
+  box-shadow: var(--sh-soft-hover);
+  transform: translateY(-2px);
 }
 .pr-card__link {
-  position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   min-width: 0;
-  padding: 24px;
-  color: #666;
+  color: inherit;
   text-decoration: none;
 }
-.pr-card__link:hover {
-  color: #2e3341;
+/* 上方图片区 */
+.pr-card__pic {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1 / 0.78;
+  padding: 10px;
+  border-bottom: 1px solid var(--c-line-soft, #f0f2f5);
+  background: #fff;
+  overflow: hidden;
 }
-/* 顶部一行：头像 + 名称 + 时间 */
+.pr-card__pic img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  transition: transform 0.25s ease;
+}
+.pr-card:hover .pr-card__pic img {
+  transform: scale(1.04);
+}
+.pr-card__noimg {
+  color: var(--c-label);
+  font-size: 12.5px;
+}
+.pr-card__tag {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: var(--c-accent-soft);
+  color: var(--c-accent-dark);
+  font-size: 11px;
+  font-weight: 600;
+}
+/* 下方内容区 */
+.pr-card__bd {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  padding: 12px 14px;
+}
+.pr-card__info {
+  margin-bottom: 12px;
+  color: var(--c-ink);
+  font-size: 13.5px;
+  line-height: 1.5;
+  word-break: break-all;
+}
+.pr-card__line {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pr-card__line:first-child {
+  margin-bottom: 2px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--c-ink);
+}
+/* 底部：发布者 + 发布时间 */
+.pr-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px dashed var(--c-line);
+  font-size: 12px;
+  color: var(--c-muted);
+}
 .pr-card__user {
   display: flex;
   align-items: center;
-  height: 24px;
-  margin-bottom: 20px;
-  font-size: 12px;
-  line-height: 24px;
+  min-width: 0;
 }
 .pr-card__avatar {
-  flex: 0 0 24px;
-  width: 24px;
-  height: 24px;
-  margin-right: 5px;
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  margin-right: 6px;
   overflow: hidden;
   border-radius: 50%;
 }
@@ -546,77 +730,153 @@ watch(() => route.query, load)
   border-radius: 50%;
 }
 .pr-card__name {
-  flex: 1 1 auto;
-  min-width: 0;
   overflow: hidden;
-  color: #666;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 .pr-card__date {
   flex: 0 0 auto;
-  margin-left: 8px;
-  color: #999;
+  color: var(--c-label);
   white-space: nowrap;
 }
-/* 正文：蓝色加粗，最多 8 行，超出裁掉 */
-.pr-card__info {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 8;
-  overflow: hidden;
-  max-height: 144px;
-  margin-bottom: 44px;
-  color: #1652f0;
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 18px;
-  word-break: break-all;
-}
-.pr-card__line {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-/* 底部居中「查看详情」胶囊：默认绿字浅边框，悬停整卡时蓝底白字 */
-.pr-card__more {
-  position: absolute;
-  bottom: 24px;
-  left: 50%;
-  width: 100px;
-  height: 30px;
-  margin-left: -50px;
-  border: 1px solid #e8ebef;
-  border-radius: 15px;
-  color: #2cb86a;
-  font-size: 14px;
-  line-height: 28px;
-  text-align: center;
-}
-.pr-card:hover .pr-card__more {
-  border-color: #1652f0;
-  background: #1652f0;
-  color: #fff;
-}
-/* 自己的求购在右下角补一个「管理」链接 */
+/* 自己的求购在右上角补一个「管理」入口 */
 .pr-card__manage {
   position: absolute;
-  right: 24px;
-  bottom: 24px;
+  top: 8px;
+  right: 8px;
   z-index: 2;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--c-line);
   color: var(--c-accent);
   font-size: 12px;
-  line-height: 30px;
   text-decoration: none;
 }
 .pr-card__manage:hover {
-  text-decoration: underline;
+  border-color: var(--c-accent);
+  background: var(--c-accent);
+  color: #fff;
 }
-.pr-empty {
-  margin-top: 20px;
-  padding: 80px 0;
-  border-radius: 3px;
+
+/* ---------- 右侧排行榜（按发布时间倒序） ---------- */
+.pr-rank {
+  flex: 0 0 280px;
+  width: 280px;
+  padding: 14px 16px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-md);
+  background: var(--c-card);
+  box-shadow: var(--sh-soft);
+}
+.pr-rank__hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--c-line);
+}
+.pr-rank__ttl {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--c-ink);
+}
+.pr-rank__sub {
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: var(--c-accent-soft);
+  color: var(--c-accent-dark);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.pr-rank__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pr-rank__item + .pr-rank__item {
+  border-top: 1px dashed var(--c-line);
+}
+.pr-rank__link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  color: inherit;
+  text-decoration: none;
+}
+.pr-rank__link:hover .pr-rank__name {
+  color: var(--c-accent);
+}
+.pr-rank__num {
+  flex: 0 0 20px;
+  height: 20px;
+  border-radius: 4px;
+  background: var(--c-bg, #f3f4f6);
+  color: var(--c-muted);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+}
+.pr-rank__num.is-top {
+  background: var(--c-accent);
+  color: #fff;
+}
+.pr-rank__thumb {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--c-line);
+  border-radius: 4px;
   background: #fff;
+  overflow: hidden;
+}
+.pr-rank__thumb img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.pr-rank__noimg {
+  font-size: 11px;
+  color: var(--c-label);
+}
+.pr-rank__meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.pr-rank__name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-ink);
+  transition: color 0.15s ease;
+}
+.pr-rank__date {
+  font-size: 11.5px;
+  color: var(--c-label);
+}
+.pr-rank__empty {
+  padding: 28px 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--c-label);
+}
+
+.pr-empty {
+  padding: 80px 0;
+  border-radius: var(--r-md);
+  background: var(--c-card);
   color: var(--c-label);
   font-size: 14px;
   text-align: center;
@@ -626,17 +886,21 @@ watch(() => route.query, load)
   justify-content: center;
   margin-top: 24px;
 }
-@media (max-width: 1180px) {
-  .pr-cards {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-@media (max-width: 960px) {
+@media (max-width: 1280px) {
   .pr-cards {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
-@media (max-width: 720px) {
+@media (max-width: 1024px) {
+  .pr-layout {
+    flex-direction: column;
+  }
+  .pr-rank {
+    flex: none;
+    width: 100%;
+  }
+}
+@media (max-width: 760px) {
   .pr-cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

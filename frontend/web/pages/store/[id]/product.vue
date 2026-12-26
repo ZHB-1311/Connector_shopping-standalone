@@ -163,7 +163,7 @@ const SORTS = [
   { key: 'views', label: '浏览量' },
   { key: 'is_hot', label: '热门' },
   { key: 'is_recommend', label: '推荐' },
-  { key: 'is_new', label: '新品' }
+  { key: 'is_new', label: '新品发布' }
 ]
 
 // URL 状态一律从 query 读，便于前进/后退与分享链接复现同一筛选结果

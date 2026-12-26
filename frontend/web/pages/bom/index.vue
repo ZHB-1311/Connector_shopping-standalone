@@ -30,7 +30,7 @@
                 </div>
               </div>
               <div class="require">
-                <p>要求： <i class="icontwo icon-wenjian"></i><a href="/statics/excel/bom.xlsx?v=20261221" class="download-bom">下载BOM表模版</a> </p>
+                <p>要求： <i class="icontwo icon-wenjian"></i><a href="/statics/excel/bom.xlsx?v=20261226" class="download-bom">下载BOM表模版</a> </p>
                 <p>文件必须是xls、xlsx、csv格式</p>
                 <p>文件大小必须小于4MB</p>
                 <p>支持电子元件之家的商品编号精确搜索</p>
@@ -56,7 +56,11 @@
             <i class="iconfont icon-bianji2"></i>
           </h1>
           <div class="progress-bar is-show">BOM编号：<span id="bom">{{ bomData?.bh }}</span></div>
-          <button type="button" class="fr btn btn-default ft" @click="fileInput?.click()"><i class="layui-icon">&#xe681;</i> 重新上传BOM</button>
+          <!-- 页头右侧按钮组：DOM 顺序 = 视觉顺序，一键匹配在重新上传左边 -->
+          <div class="bomHdBtns">
+            <button type="button" class="btn btn-default ft ft-primary" @click="openBatch"><i class="layui-icon">&#xe615;</i>一键匹配</button>
+            <button type="button" class="btn btn-default ft ft-default" @click="fileInput?.click()"><i class="layui-icon">&#xe681;</i>重新上传BOM</button>
+          </div>
           <div v-if="!loggedIn" class="noLogin onLogin">登陆后，查看所有</div>
         </div>
       </div>
@@ -84,13 +88,14 @@
         </table>
       </div>
 
-      <!-- 8 列：复选框 / 图片 / 需求型号 / 型号信息 / 参数 / 数量 / 价格 / 操作 -->
+      <!-- 9 列：复选框 / 图片 / 商品名称 / 型号 / 型号信息 / 参数 / 数量 / 价格 / 操作 -->
       <table class="bomLstTab" cellpadding="0" cellspacing="0">
         <thead>
           <tr>
             <th width="40"><input type="checkbox" @change="toggleAll"></th>
             <th width="100">图片</th>
-            <th width="240">需求型号/规格</th>
+            <th width="220">商品名称</th>
+            <th width="240">型号</th>
             <th width="110">型号信息</th>
             <th width="300">参数</th>
             <th width="110">数量</th>
@@ -110,7 +115,13 @@
               <span v-else>—</span>
             </td>
 
-            <!-- 需求型号/规格：模糊匹配时显示匹配型号，多出的字符标橙并提示甄别 -->
+            <!-- 商品名称：匹配到商品显示库里的 name，未匹配显示表格里填的型号名称 -->
+            <td class="v-name">
+              <template v-if="c.isn === 1 && c.list?.name">{{ c.list.name }}</template>
+              <template v-else>{{ c.cont?.name || '—' }}</template>
+            </td>
+
+            <!-- 型号：模糊匹配时显示匹配型号，多出的字符标橙并提示甄别 -->
             <td class="v2">
               <NuxtLink v-if="c.isn === 1" class="sname" :to="`/goods/${c.list?.id}`" target="_blank">
                 <template v-if="c.match === 2">
@@ -140,8 +151,8 @@
               <span v-else>—</span>
             </td>
 
-            <!-- 数量：固定 10 件（下单口径） -->
-            <td class="v-num">10</td>
+            <!-- 数量：该行实际下单数量（默认 10，不低于起订量；一键匹配带数量的按带的数量） -->
+            <td class="v-num">{{ rowQty(c) }}</td>
 
             <!-- 价格：数量 10 对应的梯度价，后端已按 num=10 算好 cprice -->
             <td class="cprice"><span class="text-warning">￥{{ c.isn === 1 ? c.list?.cprice : '—' }}</span></td>
@@ -225,8 +236,25 @@
       <label class="bff-all"><input type="checkbox" @change="toggleAll"> 全选</label>
       <span>已选择 <em class="text-warning">{{ selectedCount }}</em> 个型号</span>
       <span class="bff-total">总价：<b class="text-danger">￥{{ grandTotal }}</b></span>
+      <a class="bff-export" href="javascript:" @click="exportData">导出数据</a>
       <a class="bff-cs" href="javascript:" @click="qrOpen = true">联系客服报整单</a>
       <a class="bff-order" href="javascript:" @click="checkout">一键下单</a>
+    </div>
+
+    <!-- 一键匹配弹窗：粘贴一坨文本（一行一条），确定后逐行匹配并追加到明细 -->
+    <div class="com-diaBg" :style="{ display: batchOpen ? 'block' : 'none' }">
+      <div class="batchDia">
+        <a class="com-diaClose icon-x iconfont" href="javascript:void(0);" @click="batchOpen = false"><i class="layui-icon">&#x1006;</i></a>
+        <div class="batchDia_body">
+          <label class="batchDia_lab">粘贴型号 / 料号，一行一条</label>
+          <textarea v-model="batchText" class="batchDia_ta" rows="12" placeholder="示例：&#10;STM32F103C8T6&#10;贴片电容 0402 100nF 50V&#10;AMS1117-3.3 50（末尾数字为数量，不填默认 10）"></textarea>
+          <p class="batchDia_tip">每行按「料号 → 型号名称」顺序匹配；已在列表里的料号会自动跳过</p>
+          <div class="reqDia_ft">
+            <button type="button" class="reqDia_cancel" @click="batchOpen = false">取消</button>
+            <button type="button" class="reqDia_ok" :disabled="batchLoading" @click="submitBatch">{{ batchLoading ? '匹配中...' : '开始匹配' }}</button>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- 客服二维码弹窗：点「联系客服报整单」弹出，点遮罩或关闭按钮收起 -->
@@ -285,6 +313,10 @@ const reqTarget = ref<any>(null)
 const reqForm = reactive({ sku: '', brand: '', arr: '', baozhuang: '' })
 // qrOpen：控制客服二维码弹窗的显示，点「联系客服报整单」时打开
 const qrOpen = ref(false)
+// 一键匹配弹窗：batchOpen 控制显示，batchText 是粘贴的文本，batchLoading 防重复提交
+const batchOpen = ref(false)
+const batchText = ref('')
+const batchLoading = ref(false)
 // 客服二维码地址：写成变量供模板动态绑定，避免 Vite 构建时把 /storage 静态路径当模块解析
 const qrCodeUrl = '/storage/local/20260113/7eadfe7f620b7bf5eb80c41221c41e36.png'
 // 新增行用的递增 keys，保证每行 id/复选框 value 唯一
@@ -339,20 +371,29 @@ function totalQty(c: any) {
   return Math.ceil(num * set)
 }
 
-// defaultBuyQty：默认购买 10 件；起订量(moq)更高时取起订量，避免加购被后端起订量校验拦住
+// defaultBuyQty：该行默认购买数量 = 该行需求数量（表格行固定 10，一键匹配可自带数量），但不低于起订量，
+// 避免加购被后端起订量校验拦住
 function defaultBuyQty(c: any) {
   // 商品起订量可能为空，兜底 0
   const moq = Number(c?.list?.moq || 0) || 0
-  // 默认 10 件，但不低于起订量
-  return Math.max(10, moq)
+  // 需求数量取后端解析出的 cont.num，没有就按 10
+  const need = Number(c?.cont?.num || 0) || 10
+  // 两者取大：数量不低于起订量
+  return Math.max(need, moq)
 }
 
-// rowSubtotal：小计 = 单价 × 购买数量（价格是 10 件档梯度价，数量默认 10）
+// rowQty：表格「数量」列和下单/导出用的该行实际数量，优先取用户当前值，没有就用默认值
+function rowQty(c: any) {
+  // buyQty 里没有该行（比如刚匹配完还没写入）时回退到默认值，再兜底 10
+  return Number(buyQty[c?.keys as string] ?? defaultBuyQty(c)) || 10
+}
+
+// rowSubtotal：小计 = 单价 × 该行实际数量（价格是后端按该行数量算好的梯度价）
 function rowSubtotal(c: any) {
-  // 单价取后端按 10 件算好的 cprice
+  // 单价取后端按数量算好的 cprice
   const unit = Number(c?.list?.cprice || 0)
-  // 购买数量取该行实际值，缺省 10
-  const n = Number(buyQty[c.keys] ?? 10)
+  // 数量取该行实际值
+  const n = rowQty(c)
   return (unit * n).toFixed(2)
 }
 
@@ -537,7 +578,7 @@ async function saveReq() {
       }
       await matchRow(c)
     } else {
-      // 新增物料：构造一行与后端解析结构一致的数据并追加到列表（表单不再有单机用量，默认 1）
+      // 新增物料：构造一行与后端解析结构一致的数据并追加到列表（数量默认 10，和表格行口径一致）
       const row: any = {
         keys: nextKey.value,
         cont: {
@@ -545,10 +586,12 @@ async function saveReq() {
           fenlei: '',
           brand: reqForm.brand,
           sku: reqForm.sku,
+          // 型号名称：新增物料只填了型号，名称留空，列表「商品名称」列显示 —
+          name: '',
           arr: reqForm.arr,
           baozhuang: reqForm.baozhuang,
           weihao: '',
-          num: 1000,
+          num: 10,
           beizhu: ''
         }
       }
@@ -632,10 +675,16 @@ async function checkout() {
     return
   }
   try {
-    // 选中的 goods_id 列表，数量固定 10 件
+    // 选中的 goods_id 列表
     const pids = selected.value
-    const nums = pids.map(() => 10)
-    // 调加购接口，返回本次行的 cart_id 与实际单价（按 10 件档算好）
+    // 每行数量取该行实际数量（默认 10，不低于起订量）
+    const nums = pids.map((id) => {
+      // 按勾选的 goods_id 找回对应行
+      const c = list.value.find((x) => x?.list?.id === id)
+      // 没找到行时兜底 10
+      return c ? rowQty(c) : 10
+    })
+    // 调加购接口，返回本次行的 cart_id 与实际单价
     const res: any = await apiPost('/api/webBom/addCart', { pid: pids, num: nums })
     // 刷新购物车角标
     await refreshCart()
@@ -644,11 +693,13 @@ async function checkout() {
     const prices: any[] = res?.data?.prices || []
     // 按订单页期望结构组装 items，字段与 cart.vue 的 checkout 一致
     const items = pids.map((id, i) => {
+      // 找回该行，用于取名称/图片/型号
       const c = list.value.find((x) => x?.list?.id === id)
       return {
         id: id,
         rule_id: 0,
-        num: 10,
+        // 数量与加购时保持一致
+        num: nums[i],
         cart_id: Number(cartIds[i]) || 0,
         pinname: '',
         title: c?.list?.name || c?.cont?.sku || '',
@@ -714,6 +765,139 @@ async function exportQuote() {
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
+  } catch (e: any) {
+    toast(e?.message || '导出失败', 'error')
+  }
+}
+
+// openBatch：点页头「一键匹配」时打开弹窗，并清空上次粘贴的文本
+function openBatch() {
+  // 每次打开都是干净的输入框，避免误把上次的文本再提交一遍
+  batchText.value = ''
+  // 显示弹窗
+  batchOpen.value = true
+}
+
+// submitBatch：点「开始匹配」时把粘贴的文本交给后端逐行匹配，结果追加到明细列表末尾
+async function submitBatch() {
+  // 去掉首尾空白后为空就不提交
+  if (!batchText.value.trim()) {
+    toast('请先粘贴要匹配的型号', 'error')
+    return
+  }
+  // 防止连续点击重复提交
+  batchLoading.value = true
+  try {
+    // 后端返回与 BOM 明细同结构的行，以及完全匹配/待确认/无匹配的数量
+    const d: any = await apiPost('/api/webBom/batchMatch', { text: batchText.value })
+    // 取出行列表，接口异常时按空数组处理
+    const rows: any[] = d?.list || []
+    // 收集列表里已有的料号（统一大写去空格），用来跳过重复项
+    const existed = new Set(list.value.map((c) => String(c?.cont?.sku || '').trim().toUpperCase()))
+    // 统计实际追加了几行、跳过几行
+    let added = 0
+    let skipped = 0
+    for (const row of rows) {
+      // 该行的料号同样规范化后比对
+      const key = String(row?.cont?.sku || '').trim().toUpperCase()
+      // 已存在就跳过，不重复占一行
+      if (existed.has(key)) {
+        skipped++
+        continue
+      }
+      // 登记新料号，防止同一段文本内部的重复行也追加两次
+      existed.add(key)
+      // 给新行分配唯一 keys（行 id / 复选框依赖它）
+      row.keys = nextKey.value++
+      // 匹配到的行写入购买数量（需求数量与起订量取大）
+      if (row.isn === 1 && row.list?.id) buyQty[row.keys] = defaultBuyQty(row)
+      // 追加到明细末尾
+      list.value.push(row)
+      added++
+    }
+    // 关闭弹窗
+    batchOpen.value = false
+    // 切到「全部」标签，保证新追加的行能看到
+    activeTab.value = 'all'
+    // 用后端统计给出口径明确的提示
+    toast(`已添加 ${added} 条：完全匹配 ${d?.match1count ?? 0}、待确认 ${d?.match2count ?? 0}、无匹配 ${d?.match0count ?? 0}` + (skipped ? `，跳过重复 ${skipped} 条` : ''))
+  } catch (e: any) {
+    // 接口报错时保留弹窗和文本，方便用户重试
+    toast(e?.message || '匹配失败', 'error')
+  } finally {
+    // 无论成功失败都解除按钮禁用
+    batchLoading.value = false
+  }
+}
+
+// downloadXlsx：POST 一个导出接口并把返回的二进制 xlsx 存成文件；返回是否成功
+async function downloadXlsx(url: string, body: Record<string, any>, filename: string) {
+  // 用原生 fetch 而不是 $fetch：导出返回的是二进制 xlsx，且需要自己检查 JSON 错误包
+  const res = await fetch(url, {
+    method: 'POST',
+    // 带上登录 cookie
+    credentials: 'same-origin',
+    // 按普通账号口径提交 JSON，并带反爬头
+    headers: { 'Content-Type': 'application/json', ...csrfHeaders() },
+    // 请求体序列化成 JSON 字符串
+    body: JSON.stringify(body)
+  })
+  // 读响应头里的内容类型，判断是文件还是 JSON 错误包
+  const ct = res.headers.get('content-type') || ''
+  // HTTP 非 2xx 或返回 JSON（如未登录/无数据）时按错误提示处理
+  if (!res.ok || ct.includes('application/json')) {
+    // 默认提示
+    let msg = '导出失败'
+    try {
+      // 尝试把响应解析成 JSON 取后端的 msg
+      const j: any = await res.json()
+      msg = j?.msg || j?.message || msg
+    } catch { /* 非 JSON 忽略 */ }
+    toast(msg, 'error')
+    return false
+  }
+  // 把响应体读成 Blob
+  const blob = await res.blob()
+  // 生成临时下载地址
+  const urlObj = URL.createObjectURL(blob)
+  // 创建一个隐藏的 <a> 触发浏览器下载
+  const a = document.createElement('a')
+  a.href = urlObj
+  // 下载文件名
+  a.download = filename
+  // 必须挂到文档上才能触发点击
+  document.body.appendChild(a)
+  a.click()
+  // 用完移除
+  document.body.removeChild(a)
+  // 释放临时地址
+  URL.revokeObjectURL(urlObj)
+  return true
+}
+
+// exportData：点「导出数据」把商品导出成 Excel（图片/商品名称/型号/品牌/数量/价格，图片是嵌入的缩略图）
+async function exportData() {
+  // 未登录先登录
+  if (!loggedIn.value) {
+    await navigateTo('/login?redirect=' + encodeURIComponent(route.fullPath))
+    return
+  }
+  // 有勾选就只导出勾选的，一个都没勾就导出列表里全部已匹配的行
+  const onlySelected = selected.value.length > 0
+  // 组装后端要的行：只导出匹配到商品的行（无匹配行没有名称/品牌/价格）
+  const rows = list.value
+    // 只保留有勾选时被勾中的行
+    .filter((c) => (onlySelected ? selected.value.includes(c?.list?.id) : true))
+    // 只保留匹配到商品的行
+    .filter((c) => c?.isn === 1 && c?.list?.id)
+    .map((c) => ({ goods_id: c.list.id, num: rowQty(c) }))
+  // 没有可导出的行时提示
+  if (!rows.length) { toast('没有可导出的已匹配商品', 'error'); return }
+  try {
+    // 调导出接口并下载
+    const ok = await downloadXlsx('/api/webBom/exportData', { rows }, `BOM数据_${bom.value || Date.now()}.xlsx`)
+    // 成功后提示导出了几行
+    if (ok) toast(`已导出 ${rows.length} 条`)
   } catch (e: any) {
     toast(e?.message || '导出失败', 'error')
   }
@@ -1040,6 +1224,7 @@ onMounted(() => {
 }
 /* 弹窗关闭按钮：绝对定位靠右上，加大点击热区与内边距 */
 .reqDia .com-diaClose,
+.batchDia .com-diaClose,
 .qrDia .com-diaClose {
   position: absolute;
   top: 10px;
@@ -1054,4 +1239,114 @@ onMounted(() => {
 }
 /* 模糊匹配甄别提示 */
 .match-tip { color: #ff8800; font-size: 11px; line-height: 1.4; }
+
+/* 商品名称列：左对齐、可换行，长名称不撑破表格 */
+.v-name { text-align: left; font-size: 12px; line-height: 1.6; word-break: break-all; }
+
+/* 页头按钮组：整体右浮并垂直居中在 56px 高的蓝色页头里。
+   旧主题只写了 .bomHdCon>.btn（直接子元素），包进按钮组后吃不到，所以这里补全套 */
+.bomHdBtns {
+  float: right;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 56px;
+}
+.bomHdBtns .ft {
+  float: none;
+  margin: 0;
+  height: 34px;
+  line-height: 32px;
+  padding: 0 16px;
+  font-size: 13.5px;
+  border-radius: 4px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .15s, border-color .15s, color .15s;
+}
+.bomHdBtns .ft .layui-icon {
+  font-size: 14px;
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+/* 一键匹配：主操作，红底白字，与页面主色一致 */
+.bomHdBtns .ft-primary {
+  background: #e64545;
+  border: 1px solid #e64545;
+  color: #fff;
+}
+.bomHdBtns .ft-primary:hover {
+  background: #cf3a3a;
+  border-color: #cf3a3a;
+}
+/* 重新上传BOM：次操作，白底深灰字 */
+.bomHdBtns .ft-default {
+  background: #fff;
+  border: 1px solid #fff;
+  color: #333;
+}
+.bomHdBtns .ft-default:hover {
+  background: #f2f2f2;
+  border-color: #e4e4e4;
+}
+/* 窄屏：按钮组不再右浮，跟在标题下面横排并允许换行 */
+@media (max-width: 760px) {
+  .bomHdBtns {
+    float: none;
+    flex-wrap: wrap;
+    height: auto;
+    margin-top: 6px;
+  }
+  .bomHdBtns .ft {
+    margin: 0 0 6px;
+  }
+}
+
+/* 底部「导出数据」按钮：与联系客服同款描边样式，放在总价右边 */
+.bff-export {
+  color: #0a6fd6;
+  text-decoration: none;
+  border: 1px solid #0a6fd6;
+  border-radius: 4px;
+  padding: 7px 14px;
+}
+
+/* 一键匹配弹窗：比修改需求弹窗更宽更高，放多行文本框 */
+.batchDia {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 560px;
+  margin-left: -280px;
+  margin-top: -230px;
+  background: #fff;
+  border-radius: 8px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
+}
+.batchDia_body { padding: 30px 28px 28px; }
+.batchDia_lab { display: block; color: #333; font-size: 13.5px; margin-bottom: 10px; }
+.batchDia_ta {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #e4e4e4;
+  border-radius: 5px;
+  padding: 10px;
+  font-size: 13.5px;
+  line-height: 1.7;
+  resize: vertical;
+}
+.batchDia_ta:focus {
+  outline: none;
+  border-color: #e64545;
+  box-shadow: 0 0 3px rgba(230,69,69,0.3);
+}
+.batchDia_tip { margin: 10px 0 0; color: #999; font-size: 12px; }
+/* 手机：弹窗占满屏宽 */
+@media (max-width: 600px) {
+  .batchDia {
+    width: 94%;
+    margin-left: -47%;
+  }
+}
 </style>

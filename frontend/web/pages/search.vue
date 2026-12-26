@@ -345,9 +345,9 @@ const sortOptions = [
 ]
 const tagFilters = [
   { name: 'is_recommend', label: '推荐' },
-  { name: 'is_new', label: '新品' },
+  { name: 'is_new', label: '新品发布' },
   { name: 'is_free', label: '免费赠送' },
-  { name: 'is_discount', label: '促销打折' }
+  { name: 'is_discount', label: '降价促销' }
 ]
 // sortname：排序/标记筛选键（comprehensive/sales/views/id/price/is_recommend…）
 const sortname = computed(() => String(route.query.sortname || 'comprehensive'))
@@ -414,7 +414,7 @@ function togglePrice() {
   const next = sortname.value === 'price' && sorttype.value === 'asc' ? 'desc' : 'asc'
   pushQuery({ sortname: 'price', sorttype: next, page: 1 })
 }
-// toggleTag：推荐/新品/免费赠送/促销打折（筛选式排序），再点取消回到综合
+// toggleTag：推荐/新品发布/免费赠送/降价促销（筛选式排序），再点取消回到综合
 function toggleTag(name: string) {
   pushQuery({ sortname: sortname.value === name ? undefined : name, sorttype: undefined, page: 1 })
 }

@@ -125,6 +125,47 @@ class WebBom extends WebBase
         $excleService->exportBomExcel($temp, $bom);
     }
 
+    /**
+     * 一键匹配：接收弹窗里粘贴的一坨文本（一行一条，可选末尾数量），逐行匹配后返回 BOM 明细行
+     */
+    public function batchMatch(BomService $bomService)
+    {
+        $this->needLogin();
+        $text = (string) $this->param('text', '');
+        $res = $bomService->matchBatch($text);
+        // 出错（空文本）时 dataReturn 已带 code/msg，成功时把统计塞进 data 一并返回
+        if (($res['code'] ?? -1) !== 0) {
+            return json(dataReturn(-1, $res['msg'] ?? '匹配失败'));
+        }
+        return json(dataReturn(0, 'success', $res['data']));
+    }
+
+    /**
+     * 导出 BOM 数据（图片 / 商品名称 / 型号 / 品牌 / 数量 / 价格），图片嵌入单元格
+     */
+    public function exportData(ExcleService $excleService)
+    {
+        $this->needLogin();
+        $rows = input('param.rows/a', []);
+        if (empty($rows)) {
+            return json(dataReturn(-1, '无可导出行'));
+        }
+        // 只保留 goods_id + num，价格由后端按数量重算，不信任前端传值
+        $temp = [];
+        foreach ($rows as $v) {
+            $pid = intval($v['goods_id'] ?? $v['pid'] ?? 0);
+            // 没有 goods_id 的（无匹配行）不导出
+            if ($pid > 0) {
+                $temp[] = ['goods_id' => $pid, 'num' => intval($v['num'] ?? 10)];
+            }
+        }
+        if (empty($temp)) {
+            return json(dataReturn(-1, '没有可导出的已匹配商品'));
+        }
+        // exportBomData 内部流式输出并 exit
+        $excleService->exportBomData($temp);
+    }
+
     public function myList(UserService $userService)
     {
         $this->needLogin();

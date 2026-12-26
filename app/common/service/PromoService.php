@@ -110,10 +110,10 @@ class PromoService
     }
 
     /**
-     * promoImageUrl：宣传栏图片转列表缩略图地址（800 宽 WebP，卡片约 3 列宽、2x 屏够用）；
+     * promoImageUrl：宣传栏图片地址；$width>0 转成指定宽度的 WebP 缩略图，$width=0 只归一本站地址、返回原图；
      * 本站绝对地址先归一成 /storage 相对路径（后台可能存完整域名），外链与非图片地址原样返回
      */
-    private static function promoImageUrl(string $url): string
+    private static function promoImageUrl(string $url, int $width = 800): string
     {
         // 空地址直接返回，交给前端过滤
         if ($url === '') {
@@ -141,8 +141,61 @@ class PromoService
                 $url = $parts['path'] . (isset($parts['query']) ? '?' . $parts['query'] : '');
             }
         }
-        // 统一走缩略图链路：磁盘已有静态返回，不存在时由 ThumbService 现场生成并缓存
-        return ThumbService::url($url, 800);
+        // 统一走缩略图链路：磁盘已有静态返回，不存在时由 ThumbService 现场生成并缓存；宽度传 0 表示要原图（详情页）
+        return $width > 0 ? ThumbService::url($url, $width) : $url;
+    }
+
+    /**
+     * promoDetail：按 id 取单条宣传栏详情；图片走原图（宽度传 0），供 /promo/:id 详情页完整大图展示
+     */
+    public static function promoDetail(array $param = []): array
+    {
+        // 路由里的 id 是字符串，转整数，非法得 0
+        $id = intval($param['id'] ?? 0);
+        // id 非法直接返回不存在
+        if ($id <= 0) {
+            return dataReturn(-1, '宣传内容不存在');
+        }
+
+        try {
+            // 按主键查一条，查不到时为 null
+            $row = Db::name('promo')->where('id', $id)->find();
+        } catch (\Throwable $e) {
+            // 表异常记日志，返回可读错误
+            \think\facade\Log::record('[promo] ' . $e->getMessage(), 'error');
+
+            return dataReturn(-1, '宣传内容加载失败，请稍后重试');
+        }
+
+        // 查不到就返回不存在
+        if (!$row) {
+            return dataReturn(-1, '宣传内容不存在');
+        }
+
+        // 库里的 images 是 JSON 字符串
+        $images = $row['images'] ?? '';
+        // 字符串就按 JSON 解
+        if (is_string($images)) {
+            // 解析结果可能是 null / 数组
+            $decoded = json_decode($images, true);
+            // 只接受数组形态
+            $images = is_array($decoded) ? $decoded : [];
+        }
+        // 非数组兜底空数组
+        if (!is_array($images)) {
+            $images = [];
+        }
+        // 逐项去空白、过滤空串并重新编号；宽度传 0 表示要原图
+        $images = array_values(array_filter(array_map(function ($u) {
+            return self::promoImageUrl(trim((string) $u), 0);
+        }, $images)));
+
+        return dataReturn(0, 'success', [
+            'id' => intval($row['id']),
+            'title' => (string) ($row['title'] ?? ''),
+            'description' => (string) ($row['description'] ?? ''),
+            'images' => $images,
+        ]);
     }
 
     /**

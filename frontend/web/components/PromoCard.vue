@@ -1,6 +1,6 @@
 <template>
-  <article class="pm-card">
-    <!-- 图区：与 ProductTile 同版式（4:3），整卡尺寸放大约 3 倍，一排 3 个 -->
+  <NuxtLink class="pm-card" :to="`/promo/${promo.id}`">
+    <!-- 图区：竖长比例（3:4），整卡尺寸放大约 3 倍，一排 3 个；整卡可点进详情页 -->
     <div class="pm-media-wrap">
       <div class="pm-media">
         <!-- 当前展示的图片；加载失败时切成占位文案 -->
@@ -33,7 +33,7 @@
       <!-- 描述：没有就不占位 -->
       <p v-if="promo.description" class="pm-desc">{{ promo.description }}</p>
     </div>
-  </article>
+  </NuxtLink>
 </template>
 
 <script setup lang="ts">
@@ -115,6 +115,8 @@ watch(images, () => {
   border: 1px solid var(--c-line);
   border-radius: var(--r-md);
   background: var(--c-card);
+  cursor: pointer;
+  text-decoration: none;
   transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
 }
 .pm-card:hover {
@@ -128,7 +130,7 @@ watch(images, () => {
 .pm-media {
   position: relative;
   display: block;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 3 / 4;
   overflow: hidden;
   background: #fff;
 }

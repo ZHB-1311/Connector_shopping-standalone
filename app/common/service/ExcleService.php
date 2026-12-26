@@ -3,8 +3,13 @@ namespace app\common\service;
 
 use app\common\model\goods\Goods;
 use app\common\model\goods\GoodsBrands;
+use think\facade\Log;
 use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Worksheet\Drawing;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\RichText\RichText;
 use PhpOffice\PhpSpreadsheet\Style\Font;
 use app\common\model\system\CartList;
@@ -560,7 +565,8 @@ class ExcleService
         exit;
     }
 
-    // bomExcel：新版模板只读 A 列当型号（sku），其余列全忽略；数量固定 1000 用于取 1000 档梯度价
+    // bomExcel：按表头识别「型号名称 / 料号 / 品牌」三列（新版模板）；旧单列「型号」模板仍把 A 列当料号。
+    // 数量固定 10 用于取 10 档梯度价。返回每行 {sku(料号), name(型号名称), brand, num, ...}
     public function bomExcel($fname)
     {
         // 用 PhpSpreadsheet 自动识别 xls/xlsx/csv 并加载
@@ -568,23 +574,57 @@ class ExcleService
         $PHPExcel = $reader->load($fname);
         $sheet = $PHPExcel->getActiveSheet();
         $array = [];
-        // 从第 2 行开始遍历，第 1 行是表头「型号」
+
+        // 读第 1 行表头，按列名定位：含「料号」或等于「型号」→ 料号；含「名称」→ 型号名称；含「品牌」→ 品牌
+        $colSku = $colName = $colBrand = null;
+        // 表头最后一列的列号（数字），逐列扫到它为止
+        $maxCi = Coordinate::columnIndexFromString($sheet->getHighestColumn());
+        for ($ci = 1; $ci <= $maxCi; $ci++) {
+            // 表头单元格转成去空格字符串，空表头不参与识别
+            $head = trim((string) $sheet->getCellByColumnAndRow($ci, 1)->getValue());
+            $head = str_replace([' ', "\t", "\n", '　'], '', $head);
+            if ($colSku === null && (strpos($head, '料号') !== false || $head === '型号')) {
+                $colSku = $ci;
+            }
+            if ($colName === null && strpos($head, '名称') !== false) {
+                $colName = $ci;
+            }
+            if ($colBrand === null && strpos($head, '品牌') !== false) {
+                $colBrand = $ci;
+            }
+        }
+        // 表头一个都没识别出来时按列数兜底：只有 1 列当旧模板（A=料号），多列当新模板（A=型号名称 B=料号 C=品牌）
+        if ($colSku === null && $colName === null && $colBrand === null) {
+            if ($maxCi >= 2) {
+                $colName = 1;
+                $colSku = 2;
+                $colBrand = 3;
+            } else {
+                $colSku = 1;
+            }
+        }
+
+        // 从第 2 行开始遍历，第 1 行是表头
         foreach ($sheet->getRowIterator() as $row) {
             $rowIdx = $row->getRowIndex();
             if ($rowIdx <= 1) {
                 continue; // 跳过表头行
             }
-            // 只取 A 列：这是用户填型号的唯一列，B 列及以后一律不读
-            $raw = $sheet->getCell('A' . $rowIdx)->getValue();
+            // 取一行里的三列原始值
+            $rawSku = $colSku ? $sheet->getCellByColumnAndRow($colSku, $rowIdx)->getValue() : null;
+            $rawName = $colName ? $sheet->getCellByColumnAndRow($colName, $rowIdx)->getValue() : null;
+            $rawBrand = $colBrand ? $sheet->getCellByColumnAndRow($colBrand, $rowIdx)->getValue() : null;
             // 单元格可能是数字或 null，统一转字符串并修复乱码，避免 PHP 8 对 null 调 trim 报弃用
-            $sku = is_string($raw) ? trim($this->repairMojibake($raw)) : (string) ($raw ?? '');
-            // A 列为空的行直接丢弃，避免空行被当成一条物料
-            if ($sku === '') {
+            $sku = is_string($rawSku) ? trim($this->repairMojibake($rawSku)) : (string) ($rawSku ?? '');
+            $name = is_string($rawName) ? trim($this->repairMojibake($rawName)) : (string) ($rawName ?? '');
+            $brand = is_string($rawBrand) ? trim($this->repairMojibake($rawBrand)) : (string) ($rawBrand ?? '');
+            // 料号、型号名称都为空的行直接丢弃，避免空行被当成一条物料
+            if ($sku === '' && $name === '') {
                 continue;
             }
-            // 组装成 BomService::addBom 期望的 9 字段结构；num 固定 10 让梯度价取 10+ 档
+            // 组装成 BomService::addBom 期望的结构（多一个 name 字段存型号名称）；num 固定 10 让梯度价取 10+ 档
             $array[$rowIdx] = [
-                'xuhao' => '', 'fenlei' => '', 'brand' => '', 'sku' => $sku,
+                'xuhao' => '', 'fenlei' => '', 'brand' => $brand, 'sku' => $sku, 'name' => $name,
                 'arr' => '', 'baozhuang' => '', 'weihao' => '', 'num' => 10, 'beizhu' => '',
             ];
         }
@@ -700,6 +740,161 @@ class ExcleService
         $this->downloadExcel($PHPExcel, 'BOM报价单_' . $bom, 'Xlsx', 1);
         exit;
 
+    }
+
+    /**
+     * bomLocalImage：取商品主图（回退轮播首图）的本地缩略图文件路径，供导出 Excel 嵌入图片。
+     * 走 goods_display_img 同一条水印/缩略图链路，不绕过水印；拿不到本地文件（外链图/源图缺失）返回 null。
+     */
+    private function bomLocalImage($goods)
+    {
+        // 主图为空时退回轮播首图
+        $src = (string) ($goods['logoimg'] ?? '');
+        if ($src === '') {
+            $slider = json_decode((string) ($goods['slider_image'] ?? ''), true);
+            $src = is_array($slider) ? (string) ($slider[0] ?? '') : '';
+        }
+        if ($src === '') {
+            return null;
+        }
+        // 先按角色映射成展示地址（含水印），再确保 200 宽缩略图落盘，拿到磁盘绝对路径
+        $abs = ThumbService::ensureFile(goods_viewer_image_raw($src), 200);
+        // 缩略图链路拿不到文件时兜底：直接找水印缓存文件，再退原图（自己缩小，见 exportBomData）
+        if ($abs === null || !is_file((string) $abs)) {
+            // 映射后的地址（水印缓存）与原地址都转成本地绝对路径，路径里的 %20/中文要还原
+            $paths = [
+                goods_viewer_image_raw($src),
+                $src,
+            ];
+            $abs = null;
+            foreach ($paths as $p) {
+                // 带域名的绝对地址不是本地文件，跳过
+                $path = parse_url((string) $p, PHP_URL_PATH) ?: '';
+                // 只认本站 /storage 下的文件
+                if (strpos($path, '/storage/') !== 0) {
+                    continue;
+                }
+                $local = app()->getRootPath() . 'public' . rawurldecode($path);
+                if (is_file($local)) {
+                    $abs = $local;
+                    break;
+                }
+            }
+            // 两处都找不到才记日志：下次再出现「图片没导出」能直接看到是哪张图的文件缺失
+            if ($abs === null) {
+                Log::warning('bom export image missing', ['src' => $src, 'ids' => $goods['id'] ?? '']);
+            }
+        }
+        return $abs;
+    }
+
+    /**
+     * exportBomData：导出 BOM 数据 Excel（图片 / 商品名称 / 型号 / 品牌 / 数量 / 价格），图片以缩略图嵌进单元格。
+     * $rows 每项 {goods_id, num}；品牌按 sp_seller.name 输出；价格取该数量对应的梯度价。
+     */
+    public function exportBomData(array $rows)
+    {
+        // 行数多时逐张处理图片较慢，放宽执行时间
+        @set_time_limit(300);
+        $goodsModel = new Goods();
+        $bomService = new BomService();
+
+        $book = new Spreadsheet();
+        $sheet = $book->getActiveSheet();
+        $sheet->setTitle('BOM数据');
+        $heads = ['图片', '商品名称', '型号', '品牌', '数量', '价格'];
+        // 各列宽度（字符单位）：图片列略宽于缩略图，名称列最宽
+        $widths = [13, 48, 28, 30, 10, 12];
+        foreach ($heads as $i => $h) {
+            $sheet->setCellValueExplicit([$i + 1, 1], $h, DataType::TYPE_STRING);
+            $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($i + 1))->setWidth($widths[$i]);
+        }
+        // 表头加粗居中
+        $sheet->getStyle('A1:F1')->applyFromArray([
+            'font' => ['bold' => true],
+            'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER],
+        ]);
+
+        // 转换后的 jpg 存到临时目录；Drawing 要到「写文件」时才读图，所以必须等 exit 之后再清理
+        $imgDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'bomimg_' . uniqid();
+        if (!is_dir($imgDir)) {
+            @mkdir($imgDir, 0755, true);
+        }
+        // downloadExcel 内部会 exit：注册到 shutdown，脚本退出（文件已输出完）后再删临时图
+        register_shutdown_function(function () use ($imgDir) {
+            foreach (glob($imgDir . DIRECTORY_SEPARATOR . '*') ?: [] as $f) {
+                @unlink($f);
+            }
+            @rmdir($imgDir);
+        });
+
+        $i = 2;
+        foreach ($rows as $k => $v) {
+            $pid = intval($v['goods_id'] ?? 0);
+            $num = max(1, intval($v['num'] ?? 10));
+            $goods = $pid ? $goodsModel->where(['id' => $pid])->find() : null;
+            // 商品不存在（已删除）时跳过这一行
+            if (!$goods) {
+                continue;
+            }
+            $g = $bomService->foramData(new GoodsBrands(), $goods->toArray(), $num);
+
+            // 名称/型号按文本写入：以 = + - 开头的型号不会被 Excel 当公式
+            $sheet->setCellValueExplicit('B' . $i, (string) ($g['name'] ?? ''), DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit('C' . $i, (string) ($g['sku'] ?? ''), DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit('D' . $i, (string) ($g['sellername'] ?? ''), DataType::TYPE_STRING);
+            $sheet->setCellValue('E' . $i, $num);
+            $sheet->setCellValue('F' . $i, $g['cprice'] ?? 0);
+            $sheet->getStyle('F' . $i)->getNumberFormat()->setFormatCode('0.00');
+            $sheet->getStyle('B' . $i . ':D' . $i)->getAlignment()->setVertical(Alignment::VERTICAL_CENTER);
+            $sheet->getStyle('E' . $i . ':F' . $i)->getAlignment()->setVertical(Alignment::VERTICAL_CENTER);
+
+            // 行高 48 磅（约 64px），刚好放下 56px 高的缩略图
+            $sheet->getRowDimension($i)->setRowHeight(48);
+
+            // 取本地缩略图并转成 jpg 给 Drawing（webp 直接嵌个别 Excel 打不开）
+            $abs = $this->bomLocalImage($g);
+            $jpg = null;
+            if ($abs && is_file($abs)) {
+                // 用二进制方式解码，jpg/png/webp 都能吃；失败（内存/坏图）返回 false
+                $im = @imagecreatefromstring((string) file_get_contents($abs));
+                // 兜底拿到的是原图时可能很大（近千像素宽），统一缩到 200 宽，避免导出文件臃肿
+                if ($im !== false && imagesx($im) > 200) {
+                    // 按原图宽高比算缩放后的高度，至少 1 像素
+                    $tw = 200;
+                    $th = max(1, (int) round(imagesy($im) * $tw / imagesx($im)));
+                    // 新建真彩色画布并把原图等比缩进去
+                    $sm = imagecreatetruecolor($tw, $th);
+                    imagecopyresampled($sm, $im, 0, 0, 0, 0, $tw, $th, imagesx($im), imagesy($im));
+                    // 换成缩小的画布，原图资源释放掉
+                    imagedestroy($im);
+                    $im = $sm;
+                }
+                if ($im !== false) {
+                    $jpg = $imgDir . DIRECTORY_SEPARATOR . $i . '.jpg';
+                    // 保留真彩色再输出，透明 png 背景会变白，可接受
+                    @imagejpeg($im, $jpg, 85);
+                    imagedestroy($im);
+                } else {
+                    // 解码失败记日志（文件损坏/内存不足），便于排查
+                    Log::warning('bom export image decode failed', ['file' => $abs]);
+                }
+            }
+            // 图片处理成功才嵌入，失败时图片列留空，不影响其它列
+            if ($jpg && is_file($jpg)) {
+                $drawing = new Drawing();
+                $drawing->setPath($jpg);
+                $drawing->setCoordinates('A' . $i);
+                $drawing->setHeight(56);
+                $drawing->setOffsetX(10);
+                $drawing->setOffsetY(4);
+                $drawing->setWorksheet($sheet);
+            }
+            $i++;
+        }
+
+        $this->downloadExcel($book, 'BOM数据_' . date('YmdHis'), 'Xlsx', 1);
+        exit;
     }
 
 
